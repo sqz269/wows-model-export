@@ -751,6 +751,11 @@ _COLOR_SCHEME_PREFIX = "colorScheme"
 
 _PER_HULL_DIRNAME = "per_hull"
 
+#: The sidecar blocks the GameParams autofill passes write whole (each absorb
+#: replaces its section): the scaffold's merge with the existing sidecar must
+#: not union their hull- or module-keyed entries with the old ones.
+_AUTOFILL_REPLACED_SECTIONS = ("modules", "air_defense", "effects", "death")
+
 
 def _warn(warnings: list[str] | None, msg: str) -> None:
     """Surface a non-fatal failure.
@@ -3598,6 +3603,18 @@ def scaffold_ship(
                 # rendered hull launches no planes) must not keep the old one,
                 # and a new block must not merge with the old one's keys.
                 existing.pop("air_ops", None)
+                # The other blocks the autofill passes write whole (their
+                # absorbs replace by section) are keyed by hull or module:
+                # merged into the old ones, a hull or module the ship no
+                # longer has would stay (a re-ingest from another Vehicle on
+                # the same model kept the old entry's three hulls' air
+                # defence and effects rows and its modules beside the new
+                # entry's). A block this run wrote replaces the old one; one
+                # it did not write (a best-effort pass that failed) is kept,
+                # unless the Vehicle changed (below).
+                for sec in _AUTOFILL_REPLACED_SECTIONS:
+                    if sec in doc:
+                        existing.pop(sec, None)
             new_inst_ids: dict[str, set[str]] = {
                 sec: {
                     p.get("instance_id")
@@ -3633,6 +3650,12 @@ def scaffold_ship(
                     f"prevent merge-stacking"
                 )
                 for sec in sidecar.PLACEMENT_SECTIONS:
+                    existing.pop(sec, None)
+                # The old Vehicle's hull- and module-keyed blocks and its
+                # exteriors (whose effects rows are per hull) describe
+                # another ship entry: none of them survives, written by this
+                # run or not.
+                for sec in (*_AUTOFILL_REPLACED_SECTIONS, "exteriors"):
                     existing.pop(sec, None)
 
             if skip_geometry_hitbox:
