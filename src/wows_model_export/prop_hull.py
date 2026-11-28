@@ -73,6 +73,12 @@ The spec (``schema: "wows_prop_hulls/v1"``) the caller supplies:
                        "reload_s": 35.0}],   # optional: fixed launchers (METADATA_SPEC 17.4)
         "notes": ["why this model"]}]}
 
+``movement`` (optional) is the sidecar's ``ship.movement`` block (the ship
+rule's keys: ``max_speed_kn`` or ``max_speed_mps``, ``turning_radius_m``,
+``rudder_time_s``, ``max_rudder_angle_deg``, ``forward_engine_up_time_s``,
+``backward_engine_up_time_s``), for a hull whose handling a consumer must not
+take from its defaults (a small boat turns far inside a ship's circle).
+
 ``torpedoes`` (optional) gives a prop hull fixed torpedo launchers, each an
 existing accessory-library asset (an invisible launcher, as WG's submarines
 carry) at a position in the hull's frame, written into the sidecar's
@@ -203,6 +209,15 @@ def _check_entry(e: dict[str, Any], where: str) -> dict[str, Any]:
     cls = e.get("class", "AUX")
     if cls not in resolve_sidecar.VALID_SHIP_CLASSES:
         raise PropHullError(f"{pid}: class {cls!r} is not one of {resolve_sidecar.VALID_SHIP_CLASSES}")
+    mv = e.get("movement")
+    if mv is not None:
+        if not isinstance(mv, dict) or not mv:
+            raise PropHullError(f"{pid}: movement must be an object of the ship rule's movement keys")
+        for key, value in mv.items():
+            if key not in MOVEMENT_KEYS:
+                raise PropHullError(f"{pid}: movement.{key} is not one of {sorted(MOVEMENT_KEYS)}")
+            if not isinstance(value, (int, float)) or value <= 0:
+                raise PropHullError(f"{pid}: movement.{key} must be a positive number")
     tl = e.get("torpedoes")
     if tl is not None:
         if not isinstance(tl, list):
@@ -227,6 +242,11 @@ def _check_entry(e: dict[str, Any], where: str) -> dict[str, Any]:
             if not isinstance(t.get("reload_s"), (int, float)) or t["reload_s"] <= 0:
                 raise PropHullError(f"{where}: reload_s must be a positive number")
     return e
+
+
+#: The ``ship.movement`` keys a prop hull spec may set (the ship rule's, METADATA_SPEC section 17.4).
+MOVEMENT_KEYS = frozenset({"max_speed_kn", "max_speed_mps", "turning_radius_m", "rudder_time_s", "max_rudder_angle_deg",
+                           "forward_engine_up_time_s", "backward_engine_up_time_s"})
 
 
 #: A prop hull launcher's hit location when the spec gives none: WG's invisible submarine launcher's
@@ -1020,6 +1040,8 @@ def _compose_sidecar(
     else:
         src_block.update({"glb": source["glb"], "inputs_sha1": source.get("inputs_sha1")})
     doc["torpedoes"] = torpedo_launchers(e)[0]
+    if e.get("movement"):
+        doc["ship"]["movement"] = {k: float(v) for k, v in sorted(e["movement"].items())}
     doc["prop_hull"] = {
         "schema": BLOCK_SCHEMA,
         "source": src_block,
