@@ -13,7 +13,8 @@ buoyancy dimensions, and nothing else.
       models/<id>_hull.glb            <- ``Hull`` group (the prop's meshes) +
                                          ``Hitboxes`` group (one box, CM_SB_hull_1);
                                          no ``Armor`` group
-      models/<id>_accessories.json    <- placements doc with every section empty
+      models/<id>_accessories.json    <- placements doc: every section empty but the
+                                         spec's torpedo launchers
       models/<id>_material_mappings.json, models/textures_dds/
                                       <- WoWS models only (textures by the store rule)
 
@@ -67,7 +68,17 @@ The spec (``schema: "wows_prop_hulls/v1"``) the caller supplies:
         "scale": 1.0,                          # optional
         "drop_nodes": "regex", "drop_materials": "regex",
         "rename": [["_lod1$", ""]],
+        "torpedoes": [{"hp_name": "HP_JGT_1", "asset_id": "CGT001_Invisible_TA",
+                       "position": [0.0, -0.3, -11.0], "ammo_ids": ["PJPT052_533MM_I56"],
+                       "reload_s": 35.0}],   # optional: fixed launchers (METADATA_SPEC 17.4)
         "notes": ["why this model"]}]}
+
+``torpedoes`` (optional) gives a prop hull fixed torpedo launchers, each an
+existing accessory-library asset (an invisible launcher, as WG's submarines
+carry) at a position in the hull's frame, written into the sidecar's
+``torpedoes`` section and the placements doc in the ship sidecar's shape, so
+a consumer that builds a ship's tubes from its sidecar builds these. Every
+other mount section stays empty.
 """
 
 from __future__ import annotations
@@ -192,7 +203,83 @@ def _check_entry(e: dict[str, Any], where: str) -> dict[str, Any]:
     cls = e.get("class", "AUX")
     if cls not in resolve_sidecar.VALID_SHIP_CLASSES:
         raise PropHullError(f"{pid}: class {cls!r} is not one of {resolve_sidecar.VALID_SHIP_CLASSES}")
+    tl = e.get("torpedoes")
+    if tl is not None:
+        if not isinstance(tl, list):
+            raise PropHullError(f"{pid}: torpedoes must be a list of launchers")
+        names: set[str] = set()
+        for i, t in enumerate(tl):
+            where = f"{pid}: torpedoes[{i}]"
+            if not isinstance(t, dict):
+                raise PropHullError(f"{where} must be an object")
+            for key in ("hp_name", "asset_id"):
+                if not isinstance(t.get(key), str) or not t.get(key):
+                    raise PropHullError(f"{where}: {key} must be a name")
+            if t["hp_name"] in names:
+                raise PropHullError(f"{where}: hp_name {t['hp_name']} appears twice")
+            names.add(t["hp_name"])
+            pos = t.get("position")
+            if not (isinstance(pos, list) and len(pos) == 3 and all(isinstance(v, (int, float)) for v in pos)):
+                raise PropHullError(f"{where}: position must be [x, y, z] metres in the hull's frame")
+            ammo = t.get("ammo_ids")
+            if not (isinstance(ammo, list) and ammo and all(isinstance(a, str) and a for a in ammo)):
+                raise PropHullError(f"{where}: ammo_ids must list the torpedo projectile ids")
+            if not isinstance(t.get("reload_s"), (int, float)) or t["reload_s"] <= 0:
+                raise PropHullError(f"{where}: reload_s must be a positive number")
     return e
+
+
+#: A prop hull launcher's hit location when the spec gives none: WG's invisible submarine launcher's
+#: (``CGT001_Invisible_TA`` on PJSS518_I56), which cannot be destroyed.
+_TORPEDO_HIT_LOCATION = {
+    "auto_repair_min_s": 15.0, "auto_repair_s": 15.0, "broken_repair_s": 45.0, "can_be_destroyed": False,
+    "crit_prob": [0.2, 0.05], "crit_prob_hp": [1.0, 0.0], "hl_type": "torpedo_hitlocation", "max_hp": 1200.0,
+    "regen_part": 0.5,
+}
+
+
+def torpedo_launchers(e: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The spec entry's ``torpedoes`` as the sidecar's ``torpedoes`` entries and the placements doc's, in the ship
+    sidecar's shape (a column-major matrix with the translation last, the yaw about +Y). Empty lists without any."""
+    pid = e["id"]
+    sidecar: list[dict[str, Any]] = []
+    placements: list[dict[str, Any]] = []
+    for i, t in enumerate(e.get("torpedoes") or []):
+        x, y, z = (float(v) for v in t["position"])
+        yaw = math.radians(float(t.get("yaw_deg", 0.0)))
+        c, s = round(math.cos(yaw), 6), round(math.sin(yaw), 6)
+        transform = {"matrix": [c, 0.0, -s, 0.0, 0.0, 1.0, 0.0, 0.0, s, 0.0, c, 0.0, x, y, z, 1.0], "position": [x, y, z]}
+        asset = t["asset_id"]
+        ammo = list(t["ammo_ids"])
+        base = {
+            "instance_id": f"{pid}_{asset}_{i:02d}",
+            "asset_id": asset,
+            "dead_asset_id": t.get("dead_asset_id", f"{asset}_dead"),
+            "hp_name": t["hp_name"],
+            "parent_section": t.get("parent_section", "Bow"),
+            "scope": "common",
+            "category": "gun",
+            "subcategory": "torpedo",
+            "transform": transform,
+            "ammo_ids": ammo,
+        }
+        sidecar.append({
+            **base,
+            "species": "torpedo",
+            "display_name": t.get("display_name", asset),
+            "ammo_types": list(t.get("ammo_types") or (["torpedo"] + ["torpedo_alternative"] * (len(ammo) - 1))),
+            "yaw_range_deg": list(t.get("yaw_range_deg", [-0.5, 0.5])),
+            "traverse_rate": float(t.get("traverse_rate", 12.0)),
+            "reload_s": float(t["reload_s"]),
+            "hit_location": copy.deepcopy(t.get("hit_location") or _TORPEDO_HIT_LOCATION),
+            "tube_count": int(t.get("tube_count", 1)),
+            "shoot_sector_deg": list(t.get("shoot_sector_deg", [-5.0, 5.0])),
+            "additional_aim_sector_deg": list(t.get("additional_aim_sector_deg", [-14.9, 14.9])),
+            "torpedo_angles_deg": list(t.get("torpedo_angles_deg", [1.0, 1.0])),
+            "misc_filter": [],
+        })
+        placements.append({**base, "species": "Torpedo"})
+    return sidecar, placements
 
 
 def load_spec(path: Path) -> dict[str, Any]:
@@ -932,6 +1019,7 @@ def _compose_sidecar(
         src_block.update({"model": source["model"], "prop": source.get("prop")})
     else:
         src_block.update({"glb": source["glb"], "inputs_sha1": source.get("inputs_sha1")})
+    doc["torpedoes"] = torpedo_launchers(e)[0]
     doc["prop_hull"] = {
         "schema": BLOCK_SCHEMA,
         "source": src_block,
@@ -1054,8 +1142,9 @@ def build_prop_hull(
                 restructure = _write_hull_glb(e, source, models, cfg, on_event)
             doc = _compose_sidecar(e, source, glb, models, restructure, cfg, warnings.append)
             resolve_sidecar.write(doc, existing)
-            _write_json_atomic(models / f"{pid}_accessories.json", _placements_doc(pid, doc["ship"]["display_name"]),
-                               indent=2)
+            placements = _placements_doc(pid, doc["ship"]["display_name"])
+            placements["torpedoes"] = torpedo_launchers(e)[1]
+            _write_json_atomic(models / f"{pid}_accessories.json", placements, indent=2)
     write_export_deps_safely(
         folder, kind=PIPELINE_KIND, name=pid, collector=deps,
         reexport={"kind": PIPELINE_KIND, "entry": copy.deepcopy(e)}, config=cfg,
@@ -1179,9 +1268,14 @@ def validate_prop_hull(folder: Path, *, config: PipelineConfig | None = None) ->
                 *resolve_sidecar.PLACEMENT_SECTIONS):
         if key not in doc:
             p.append(f"{pid}: section {key} missing")
+    spec_entry = (doc.get("provenance") or {}).get("spec_entry") or {}
     for key in resolve_sidecar.PLACEMENT_SECTIONS:
+        if key == "torpedoes" and spec_entry.get("torpedoes"):
+            if doc.get(key) != torpedo_launchers({**spec_entry, "id": pid})[0]:
+                p.append(f"{pid}: torpedoes differ from the spec entry's launchers")
+            continue
         if doc.get(key):
-            p.append(f"{pid}: {key} is not empty (a prop hull has no mounts)")
+            p.append(f"{pid}: {key} is not empty (a prop hull has no mounts but the spec's torpedoes)")
     ship = doc.get("ship") or {}
     if ship.get("wg_ship_id") or ship.get("wg_ship_full_id"):
         p.append(f"{pid}: ship names a GameParams entry; a prop hull has none")
@@ -1202,8 +1296,10 @@ def validate_prop_hull(folder: Path, *, config: PipelineConfig | None = None) ->
         try:
             adoc = json.loads(acc.read_text(encoding="utf-8"))
             for key in resolve_sidecar.PLACEMENT_SECTIONS:
-                if adoc.get(key) != []:
-                    p.append(f"{pid}: {acc.name} {key} is not an empty list")
+                want = (torpedo_launchers({**spec_entry, "id": pid})[1]
+                        if key == "torpedoes" and spec_entry.get("torpedoes") else [])
+                if adoc.get(key) != want:
+                    p.append(f"{pid}: {acc.name} {key} is not " + ("the spec's launchers" if want else "an empty list"))
         except (OSError, ValueError) as err:
             p.append(f"{pid}: {acc.name} unreadable: {err}")
     gltf, bin_data = parse_glb(glb.read_bytes())
