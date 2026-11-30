@@ -2592,6 +2592,50 @@ def hull_names_pass(
     return out
 
 
+def rendered_hull_pass(
+    doc: dict[str, Any],
+    ship_dict: dict[str, Any] | None = None,
+    *,
+    ship_dir: Path,
+) -> dict[str, Any]:
+    """Stamp ``variants.rendered_hull`` as the scaffold does (pass 2b): the
+    hull whose per-hull placements file (``models/per_hull/<H>.placements.json``)
+    carries exactly the mounts of the export's own placements file
+    (``models/<ship>_placements.json``, the source of the render doc), by
+    :func:`_placements_hull`, preferring the hull the top-level mounts match
+    best (:func:`_detect_rendered_hull`) and else the active hull. Only the
+    sidecar's own hulls count: a folder scaffolded earlier for another Vehicle
+    can hold that Vehicle's snapshots. For a sidecar scaffolded before the
+    field existed (2026-11-10). A hull the files do not settle, or one the
+    sidecar has no entry for, writes nothing; a sidecar that already names a
+    hull keeps it. ``ship_dict`` is unused (the refresh passes' shape).
+    """
+    variants = doc.get("variants")
+    hulls = doc.get("hulls")
+    if not isinstance(variants, dict) or not isinstance(hulls, dict) or len(hulls) < 2:
+        return doc
+    if variants.get("rendered_hull") in hulls:
+        return doc
+    ship_dir = Path(ship_dir)
+    gm3d_dir = ship_dir / sidecar.MODELS_SUBDIR
+    placements_json = gm3d_dir / f"{ship_dir.name}_placements.json"
+    if not placements_json.is_file():
+        return doc
+    per_hull_files = {
+        h: f for h, f in _collect_per_hull_placements(gm3d_dir).items() if h in hulls
+    }
+    active_hull = variants.get("active_hull")
+    if (active_hull and active_hull in hulls and active_hull not in per_hull_files):
+        per_hull_files[active_hull] = placements_json
+    if not per_hull_files:
+        return doc
+    preferred = _detect_rendered_hull(doc, active_hull) or active_hull
+    shown = _placements_hull(placements_json, per_hull_files, preferred=preferred)
+    if not shown or shown not in hulls:
+        return doc
+    return {**doc, "variants": {**variants, "rendered_hull": shown}}
+
+
 def ship_class_pass(doc: dict[str, Any], ship_dict: dict[str, Any]) -> dict[str, Any]:
     """Re-derive ``ship.class`` from the main battery's caliber
     (:func:`gameparams_autofill.class_from_caliber`, the rule the scaffold

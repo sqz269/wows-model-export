@@ -43,6 +43,13 @@ Passes (``PASSES``):
 * ``hull_names`` — ``hulls.<H>.display_name``, the hull module's in-game
   name from the game's ``global.mo`` (:func:`.scaffold_ship.hull_names_pass`;
   "Mogami (A)", "Prowler-H1"). Owns ``hulls`` and changes only that key.
+* ``variants`` — ``variants.rendered_hull``, the hull whose per-hull
+  placements equal the export's own placements file, as the scaffold names it
+  (:func:`.scaffold_ship.rendered_hull_pass`; added for the sidecars
+  scaffolded before the field existed, 2026-11-10). Reads the ship folder's
+  ``models/<ship>_placements.json`` and ``models/per_hull/`` instead of
+  GameParams; a sidecar that names a hull, or whose files settle none, is left
+  as it is. Owns ``variants`` and changes only ``rendered_hull``.
 * ``ship_class`` — ``ship.class`` re-derived from the main battery's caliber
   (:func:`.scaffold_ship.ship_class_pass`). Owns ``ship``. Skipped for a
   ship whose ``build_deps.json`` records a ``class_override``.
@@ -83,6 +90,7 @@ from .scaffold_ship import (
     hull_wrecks_pass,
     modules_pass,
     mounts_refresh_pass,
+    rendered_hull_pass,
     ship_class_pass,
     torpedo_profiles_pass,
 )
@@ -97,13 +105,14 @@ PASSES: dict[str, tuple[tuple[str, ...], Callable[[dict[str, Any], dict[str, Any
     "hull_stats": (("hulls",), hull_stats_pass),
     "hull_wrecks": (("hulls",), hull_wrecks_pass),
     "ship_class": (("ship",), ship_class_pass),
+    "variants": (("variants",), rendered_hull_pass),
     "effects": (("effects", "exteriors"), effects_pass),
     "modules": (("modules",), modules_pass),
 }
 
 #: Passes that read no GameParams: a refresh of only these skips loading the
 #: GameParams cache and passes an empty ship dict.
-NO_GAMEPARAMS: frozenset[str] = frozenset({"hull_wrecks"})
+NO_GAMEPARAMS: frozenset[str] = frozenset({"hull_wrecks", "variants"})
 
 
 def _class_override(ship_dir: Path) -> str | None:
@@ -194,6 +203,10 @@ def refresh_sidecar(
                 notes.append(f"hull_wrecks skipped: no VFS manifest at {manifest}")
                 continue
             new = fn(new, ship_dict, manifest_path=manifest)
+            continue
+        if name == "variants":
+            # The ship folder's placements files, not GameParams.
+            new = fn(new, ship_dict, ship_dir=path.parent)
             continue
         if name == "modules":
             # The hull visuals of this refresh's config (its --build / --workspace). A module
