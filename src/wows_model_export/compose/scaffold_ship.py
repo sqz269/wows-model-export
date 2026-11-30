@@ -2606,9 +2606,12 @@ def rendered_hull_pass(
     best (:func:`_detect_rendered_hull`) and else the active hull. Only the
     sidecar's own hulls count: a folder scaffolded earlier for another Vehicle
     can hold that Vehicle's snapshots. For a sidecar scaffolded before the
-    field existed (2026-11-10). A hull the files do not settle, or one the
-    sidecar has no entry for, writes nothing; a sidecar that already names a
-    hull keeps it. ``ship_dict`` is unused (the refresh passes' shape).
+    field existed (2026-11-10). When no per-hull file matches exactly, the
+    pass writes the preferred hull (the best top-level overlap, else the
+    active hull), as pass 2b does; it writes nothing when the sidecar has
+    fewer than two hulls, no placements file or no per-hull file, or when the
+    answer is a hull the sidecar has no entry for. A sidecar that already
+    names a hull keeps it. ``ship_dict`` is unused (the refresh passes' shape).
     """
     variants = doc.get("variants")
     hulls = doc.get("hulls")
@@ -3406,6 +3409,21 @@ def scaffold_ship(
             )
 
     # Warn if the merged accessories.json is stale.
+    #
+    # KNOWN ISSUE (open since 2026-11-28, not fixed): a re-ingest into a
+    # folder that another Vehicle's export wrote before reads that Vehicle's
+    # <ship>_accessories.json here, and the ingest's first sidecar refresh
+    # reads it too. Repro: wows-ingest-ship PJSA108_Shokaku --label
+    # Zuikaku_1944 --toolkit-ship PJSA108 --gameparams-ship-id PJSA108_Shokaku
+    # --hull PJUH754_Shokaku_1941 over the Zuikaku_1944 folder that
+    # PJSA012_Zuikaku_1944 had exported: 20 of the sidecar's 36 AA mounts came
+    # out without their GameParams fields. A second ingest with the same
+    # command, after the first rewrote the file, writes every field, which
+    # hides the fault; until it is fixed, ingest twice after a Vehicle change
+    # and check that every mount carries its fields. The same pair corrects
+    # d1cd7f8's message: "every other section equals the first ingest's" held
+    # for PJSA518_Kaga only; Zuikaku_1944's antiair, air_ops, hitbox and
+    # exteriors also differed from its first ingest's.
     accessories_json = gm3d_dir / f"{ship}_accessories.json"
     if accessories_json.is_file() and placements_json.is_file():
         if accessories_json.stat().st_mtime < placements_json.stat().st_mtime:

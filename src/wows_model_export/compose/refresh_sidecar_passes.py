@@ -48,8 +48,11 @@ Passes (``PASSES``):
   (:func:`.scaffold_ship.rendered_hull_pass`; added for the sidecars
   scaffolded before the field existed, 2026-11-10). Reads the ship folder's
   ``models/<ship>_placements.json`` and ``models/per_hull/`` instead of
-  GameParams; a sidecar that names a hull, or whose files settle none, is left
-  as it is. Owns ``variants`` and changes only ``rendered_hull``.
+  GameParams; a sidecar that already names a hull is left as it is. When no
+  per-hull file matches exactly, it writes the hull the top-level mounts match
+  best, else the active hull, as the scaffold's pass 2b does; only a sidecar
+  without a placements file, without per-hull files or without two hulls is
+  left alone. Owns ``variants`` and changes only ``rendered_hull``.
 * ``ship_class`` — ``ship.class`` re-derived from the main battery's caliber
   (:func:`.scaffold_ship.ship_class_pass`). Owns ``ship``. Skipped for a
   ship whose ``build_deps.json`` records a ``class_override``.
