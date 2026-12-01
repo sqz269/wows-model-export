@@ -1127,7 +1127,7 @@ def _apply_donors(e: dict[str, Any], doc: dict[str, Any], cfg: PipelineConfig) -
         gp = (ddoc.get("ship") or {}).get("wg_ship_full_id")
         if gp:
             build_deps.record_gameparams([gp])
-        donors[what] = {"ship": donor, "wg_ship_full_id": gp}
+        donors[what] = {"ship": donor, "gameparams_id": gp}   # not wg_ship_full_id: a prop hull names no GameParams entry
     return donors
 
 
