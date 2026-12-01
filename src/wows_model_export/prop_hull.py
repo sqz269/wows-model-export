@@ -85,6 +85,21 @@ carry) at a position in the hull's frame, written into the sidecar's
 ``torpedoes`` section and the placements doc in the ship sidecar's shape, so
 a consumer that builds a ship's tubes from its sidecar builds these. Every
 other mount section stays empty.
+
+``ship.hull_size_m`` is the measured ``[length, beam, height]`` of the hull
+(``geometry.bounds``, to the centimetre): a prop hull has no GameParams
+``Hull.size``, and a consumer reads its length and width (a wake's size, a
+hull's half beam).
+
+``camera_from`` and ``detection_from`` (optional) each name a WoWS ship export
+in the workspace (a folder under ``ships/``, not a prop hull) whose sidecar
+lends the prop hull one block: ``camera_from`` its ``camera`` section verbatim
+(the camera domain: the trajectories a consumer's ship camera reads),
+``detection_from`` its ``ballistics.ranges`` ``detection_km`` and
+``air_detection_km``. Pick a donor of the prop's kind and size (a submarine
+for a submarine). The donor's GameParams id is recorded as a game input, so a
+game update that changes it marks the prop hull stale, and
+``prop_hull.donors`` names both.
 """
 
 from __future__ import annotations
@@ -218,6 +233,12 @@ def _check_entry(e: dict[str, Any], where: str) -> dict[str, Any]:
                 raise PropHullError(f"{pid}: movement.{key} is not one of {sorted(MOVEMENT_KEYS)}")
             if not isinstance(value, (int, float)) or value <= 0:
                 raise PropHullError(f"{pid}: movement.{key} must be a positive number")
+    for key in ("camera_from", "detection_from"):
+        donor = e.get(key)
+        if donor is not None and (not isinstance(donor, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", donor)):
+            raise PropHullError(f"{pid}: {key} must name a ship export folder (letters, digits, _ . -)")
+        if donor == pid:
+            raise PropHullError(f"{pid}: {key} names the prop hull itself")
     tl = e.get("torpedoes")
     if tl is not None:
         if not isinstance(tl, list):
@@ -1042,6 +1063,8 @@ def _compose_sidecar(
     doc["torpedoes"] = torpedo_launchers(e)[0]
     if e.get("movement"):
         doc["ship"]["movement"] = {k: float(v) for k, v in sorted(e["movement"].items())}
+    doc["ship"]["hull_size_m"] = hull_size_from_bounds(bounds)
+    donors = _apply_donors(e, doc, cfg)
     doc["prop_hull"] = {
         "schema": BLOCK_SCHEMA,
         "source": src_block,
@@ -1056,9 +1079,56 @@ def _compose_sidecar(
         "buoyancy": buoy,
         "notes": list(e.get("notes") or []),
     }
+    if donors:
+        doc["prop_hull"]["donors"] = donors
     doc["provenance"] = {"generator": GENERATOR, "spec_entry": copy.deepcopy(e), "extracted_at": _now()}
     shared_textures.repair_refs(doc, models)
     return doc
+
+
+def hull_size_from_bounds(bounds: dict[str, Any]) -> list[float]:
+    """``ship.hull_size_m`` of a prop hull: its measured ``[length, beam, height]`` in metres, to the centimetre."""
+    return [round(float(bounds.get(k) or 0.0), 2) for k in ("length_m", "beam_m", "height_m")]
+
+
+def _donor_sidecar(cfg: PipelineConfig, donor: str, pid: str, key: str) -> dict[str, Any]:
+    """The workspace sidecar of a ship export a prop hull borrows from (``camera_from``, ``detection_from``)."""
+    path = sidecar_path(cfg, donor)
+    if not path.is_file():
+        raise PropHullError(f"{pid}: {key} {donor}: no ship export at {path}")
+    if is_prop_hull_dir(path.parent):
+        raise PropHullError(f"{pid}: {key} {donor} is a prop hull; name a WoWS ship export")
+    return resolve_sidecar.read(path)
+
+
+def _apply_donors(e: dict[str, Any], doc: dict[str, Any], cfg: PipelineConfig) -> dict[str, Any]:
+    """Copy the ``camera`` section (``camera_from``) and the detection ranges (``detection_from``) from the named ship
+    exports into ``doc``; record each donor's GameParams id as a game input. Returns ``prop_hull.donors``."""
+    pid = e["id"]
+    donors: dict[str, Any] = {}
+    for key, what in (("camera_from", "camera"), ("detection_from", "detection")):
+        donor = e.get(key)
+        if not donor:
+            continue
+        ddoc = _donor_sidecar(cfg, donor, pid, key)
+        if what == "camera":
+            cam = ddoc.get("camera")
+            if not (isinstance(cam, dict) and cam.get("trajectories")):
+                raise PropHullError(f"{pid}: camera_from {donor}: its sidecar has no camera.trajectories")
+            doc["camera"] = copy.deepcopy(cam)
+        else:
+            rng = (ddoc.get("ballistics") or {}).get("ranges") or {}
+            if not rng.get("detection_km"):
+                raise PropHullError(f"{pid}: detection_from {donor}: its sidecar has no ballistics.ranges.detection_km")
+            ranges = doc.setdefault("ballistics", {}).setdefault("ranges", {})
+            for k in ("detection_km", "air_detection_km"):
+                if rng.get(k):
+                    ranges[k] = float(rng[k])
+        gp = (ddoc.get("ship") or {}).get("wg_ship_full_id")
+        if gp:
+            build_deps.record_gameparams([gp])
+        donors[what] = {"ship": donor, "wg_ship_full_id": gp}
+    return donors
 
 
 # ── build ─────────────────────────────────────────────────────────────
@@ -1291,6 +1361,13 @@ def validate_prop_hull(folder: Path, *, config: PipelineConfig | None = None) ->
         if key not in doc:
             p.append(f"{pid}: section {key} missing")
     spec_entry = (doc.get("provenance") or {}).get("spec_entry") or {}
+    hull_size = (doc.get("ship") or {}).get("hull_size_m")
+    if hull_size is not None and hull_size != hull_size_from_bounds((doc.get("geometry") or {}).get("bounds") or {}):
+        p.append(f"{pid}: ship.hull_size_m is not the measured [length, beam, height] of geometry.bounds")
+    if spec_entry.get("camera_from") and not ((doc.get("camera") or {}).get("trajectories")):
+        p.append(f"{pid}: camera_from {spec_entry['camera_from']} but the sidecar has no camera.trajectories")
+    if spec_entry.get("detection_from") and not (((doc.get("ballistics") or {}).get("ranges") or {}).get("detection_km")):
+        p.append(f"{pid}: detection_from {spec_entry['detection_from']} but the sidecar has no ballistics.ranges.detection_km")
     for key in resolve_sidecar.PLACEMENT_SECTIONS:
         if key == "torpedoes" and spec_entry.get("torpedoes"):
             if doc.get(key) != torpedo_launchers({**spec_entry, "id": pid})[0]:
