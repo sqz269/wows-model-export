@@ -168,6 +168,7 @@ def write_export_deps(
     reexport: dict[str, Any] | None = None,
     config: PipelineConfig | None = None,
     merge: bool = False,
+    keep_export: bool = False,
 ) -> Path:
     """Write ``out_dir/build_deps.json`` for a finished export.
 
@@ -175,7 +176,16 @@ def write_export_deps(
     replacing it (a skin pack ingested into an already-exported ship).
     Inputs already listed keep the fingerprint they were recorded with,
     and the file keeps its original ``build`` and ``reexport``, so a ship
-    exported on an older build still shows up as stale."""
+    exported on an older build still shows up as stale.
+
+    With ``keep_export``, the run kept the exported model on disk and only
+    re-composed the files around it (a prop hull's ``--skip-export``). The
+    existing file's inputs, ``build``, ``created_at`` and toolkit calls
+    carry over, so the inputs the kept model was made from (its textures,
+    read by a toolkit call this run did not make) stay tracked and the
+    file still names the build that made the model. The inputs this run
+    read are added at their current fingerprints, and ``reexport`` is this
+    run's (the current spec entry)."""
     cfg = config or PipelineConfig.load()
     build = _build.current_build(cfg)
     manifest = _bm.load_manifest(build, config=cfg)
@@ -193,16 +203,22 @@ def write_export_deps(
     toolkit_builds = set(raw["toolkit_builds"])
     created_at = _now()
     prior: dict[str, Any] = {}
-    if merge and out.is_file():
+    if (merge or keep_export) and out.is_file():
         try:
             prior = json.loads(out.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             prior = {}
     if prior:
         for section, entries in (prior.get("inputs") or {}).items():
-            fingerprints.setdefault(section, {}).update(entries)
+            listed = fingerprints.setdefault(section, {})
+            if keep_export:
+                for key, fp in entries.items():
+                    listed.setdefault(key, fp)
+            else:
+                listed.update(entries)
         build = prior.get("build", build)
-        reexport = prior.get("reexport") or reexport
+        if not keep_export:
+            reexport = prior.get("reexport") or reexport
         created_at = prior.get("created_at") or created_at
         toolkit_calls += int(prior.get("toolkit_calls") or 0)
         toolkit_builds |= set(prior.get("toolkit_builds") or ())

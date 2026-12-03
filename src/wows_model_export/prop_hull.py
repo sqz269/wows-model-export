@@ -1011,7 +1011,12 @@ def _compose_sidecar(
     restructure: dict[str, Any],
     cfg: PipelineConfig,
     warn: Callable[[str], None],
+    kept_pipeline: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """The sidecar around ``glb``. ``kept_pipeline`` is the prior sidecar's
+    ``pipeline`` block when the GLB was kept (``--skip-export``): its
+    toolkit version and commits name the toolkit that made the kept model,
+    not the one installed now."""
     pid = e["id"]
     gltf, bin_data = parse_glb(glb.read_bytes())
     geometry = geometry_from_triangles(hull_triangles(gltf, bin_data, lod0_only=False))
@@ -1032,12 +1037,18 @@ def _compose_sidecar(
         textures = "glb"
     used = hull_material_names(gltf)
     materials = [m for m in materials if m.get("material_id") in used]
-    caps = toolkit_capabilities(cfg.toolkit_bin) if (source["kind"] == "model" and cfg.toolkit_bin) else {}
-    tool = caps.get("tool") or {}
+    if kept_pipeline is not None:
+        toolkit_version = str(kept_pipeline.get("toolkit_version") or "")
+        tool_commits = dict(kept_pipeline.get("tool_commits") or {})
+    else:
+        caps = toolkit_capabilities(cfg.toolkit_bin) if (source["kind"] == "model" and cfg.toolkit_bin) else {}
+        tool = caps.get("tool") or {}
+        toolkit_version = str(tool.get("package_version") or "")
+        tool_commits = {"wows_toolkit": tool["git_commit"]} if tool.get("git_commit") else {}
     pipeline = resolve_sidecar.make_pipeline(
         stages_completed=[0, 6] if source["kind"] == "model" else [6],
-        toolkit_version=str(tool.get("package_version") or ""),
-        tool_commits={"wows_toolkit": tool["git_commit"]} if tool.get("git_commit") else {},
+        toolkit_version=toolkit_version,
+        tool_commits=tool_commits,
     )
     pipeline["kind"] = PIPELINE_KIND
     pipeline["generator"] = GENERATOR
@@ -1219,6 +1230,7 @@ def build_prop_hull(
     models = folder / resolve_sidecar.MODELS_SUBDIR
     warnings: list[str] = []
     glb = models / f"{pid}_hull.glb"
+    kept_pipeline: dict[str, Any] | None = None
     with shared_textures.export_session(cfg.workspace, [folder]):
         with build_deps.recording() as deps:
             if skip_export:
@@ -1230,9 +1242,11 @@ def build_prop_hull(
                     ((prior.get("prop_hull") or {}).get("repairs") or {}).get("position_bounds", 0))
                 if source["kind"] == "glb":
                     source["inputs_sha1"] = ((prior.get("prop_hull") or {}).get("source") or {}).get("inputs_sha1")
+                kept_pipeline = dict(prior.get("pipeline") or {})
             else:
                 restructure = _write_hull_glb(e, source, models, cfg, on_event)
-            doc = _compose_sidecar(e, source, glb, models, restructure, cfg, warnings.append)
+            doc = _compose_sidecar(e, source, glb, models, restructure, cfg, warnings.append,
+                                   kept_pipeline=kept_pipeline)
             resolve_sidecar.write(doc, existing)
             placements = _placements_doc(pid, doc["ship"]["display_name"])
             placements["torpedoes"] = torpedo_launchers(e)[1]
@@ -1240,6 +1254,7 @@ def build_prop_hull(
     write_export_deps_safely(
         folder, kind=PIPELINE_KIND, name=pid, collector=deps,
         reexport={"kind": PIPELINE_KIND, "entry": copy.deepcopy(e)}, config=cfg,
+        keep_export=skip_export,
     )
     problems = validate_prop_hull(folder, config=cfg)
     buoy = doc["prop_hull"]["buoyancy"]

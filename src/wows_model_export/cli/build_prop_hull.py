@@ -47,7 +47,8 @@ def _parser() -> argparse.ArgumentParser:
                                              "(default: ^WATEROCCLUDER$)")
     ap.add_argument("--note", action="append", default=[], help="a note recorded in prop_hull.notes (repeatable)")
     ap.add_argument("--skip-export", action="store_true",
-                    help="keep the hull GLB on disk; only recompose the sidecar and placements doc")
+                    help="keep the hull GLB on disk; only recompose the sidecar and placements doc "
+                         "(build_deps.json and the sidecar's toolkit commits keep the kept GLB's)")
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     add_build_args(ap)
     return ap
