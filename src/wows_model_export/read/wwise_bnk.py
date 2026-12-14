@@ -64,6 +64,15 @@ consumer can drive without Wwise:
   and the bow wakes: silent at 0, full from a tenth of either way).
 - ``loop``: the sound loops on its own (an engine's bed), else it plays once.
 
+A layer container (HIRC type 9, Wwise's blend container) plays every child;
+its layers (``CAkLayer``) carry RTPCs and a cross-fade for the children they
+hold, and a sound under one hears both: the layer's RTPCs fold like the
+node's own (the L battleship engine's five RPM bands are layer RTPCs on
+``Engine_RPM``), a cross-fade on ``Distance`` or ``Engine_RPM`` folds into
+the distance or RPM volume (the torpedo launch's near and far layers), and a
+cross-fade on any other game parameter is returned in ``crossfades`` (the
+sinking cues' ``DEATH_TIME``, the fires' unnamed parameter).
+
 States, buses, the game's user-volume RTPCs and every other parameter are
 not read. Curve shapes other than "constant" are taken as linear.
 """
@@ -162,6 +171,16 @@ def fnv1_32(name: str) -> int:
 GAME_PARAM_DISTANCE = fnv1_32("Distance")
 GAME_PARAM_SQUADRON_SPEED = fnv1_32("Squadron_Speed")
 GAME_PARAM_ENGINE_RPM = fnv1_32("Engine_RPM")
+# A game parameter a layer container cross-fades on that no consumer drives yet: a ship's time since its death (the
+# sinking cues' layers).
+GAME_PARAM_DEATH_TIME = fnv1_32("DEATH_TIME")
+# The game parameters this module names (every other one is written "#<id>").
+GAME_PARAM_NAMES = {GAME_PARAM_DISTANCE: "Distance", GAME_PARAM_SQUADRON_SPEED: "Squadron_Speed",
+                    GAME_PARAM_ENGINE_RPM: "Engine_RPM", GAME_PARAM_DEATH_TIME: "DEATH_TIME"}
+
+
+def game_param_name(param: int) -> str:
+    return GAME_PARAM_NAMES.get(param, f"#{param}")
 
 
 def _sections(data: bytes) -> dict[str, tuple[int, int]]:
@@ -242,6 +261,17 @@ class Rtpc:
 
 
 @dataclass
+class LayerDef:
+    """One layer of a layer container (CAkLayer): RTPCs and a cross-fade that apply to the children it holds."""
+
+    layer_id: int
+    rtpcs: list[Rtpc]
+    xfade_param: int                  # the game parameter the layer cross-fades on (0: none)
+    xfade_type: int
+    xfades: dict[int, Curve | None]   # child id -> its cross-fade (a dB curve over xfade_param), None: no curve
+
+
+@dataclass
 class SoundShape:
     """What a sound hears from the game's own parameters (:meth:`Hierarchy.sound_shape`)."""
 
@@ -251,6 +281,8 @@ class SoundShape:
     rpm_db: list[tuple[float, float]] | None = None
     rpm_pitch_cents: list[tuple[float, float]] | None = None
     loop: bool = False
+    # Cross-fades on a game parameter no consumer drives (the sinking cues' DEATH_TIME): (parameter id, dB curve).
+    crossfades: list[tuple[int, list[tuple[float, float]]]] = field(default_factory=list)
 
 
 @dataclass
@@ -277,6 +309,8 @@ class HircNode:
     rtpcs: list[Rtpc] = field(default_factory=list)
     base_params_read: bool = False        # NodeBaseParams read to their end
     volume_dry: Curve | None = None       # an attenuation object's (HIRC_ATTENUATION) dry-volume curve
+    layers: list[LayerDef] = field(default_factory=list)  # a layer container's (HIRC_LAYER) layers
+    layers_read: bool = False             # HIRC_LAYER: its layers read to the end of the object
 
 
 @dataclass
@@ -398,6 +432,34 @@ def _parse_attenuation(nd: HircNode, body: bytes) -> None:
         nd.volume_dry = curves[use[0]]
 
 
+def _read_layers(nd: HircNode, body: bytes, q: int) -> None:
+    # CAkLayerCntr (bank version 135) after NodeBaseParams: Children (u32 count + ids), ulNumLayers u32, per layer
+    # (CAkLayer): ulLayerID u32, InitialRTPC, rtpcID u32 (the cross-fade's game parameter), rtpcType u8, ulNumAssoc u32,
+    # per associated child: ulAssociatedChildID u32, ulCurveSize u32, the cross-fade curve's points (gain 0..1 over the
+    # cross-fade parameter); then bIsContinuousValidation u8, the object's last byte.
+    n = struct.unpack_from("<I", body, q)[0]
+    q += 4 + 4 * n
+    n = struct.unpack_from("<I", body, q)[0]
+    q += 4
+    layers: list[LayerDef] = []
+    for _ in range(n):
+        lid = struct.unpack_from("<I", body, q)[0]
+        rtpcs, q = _read_rtpcs(body, q + 4)
+        xparam, xtype, na = struct.unpack_from("<IBI", body, q)
+        q += 9
+        xfades: dict[int, Curve | None] = {}
+        for _ in range(na):
+            cid, size = struct.unpack_from("<II", body, q)
+            pts, q = _read_curve_points(body, q + 8, size)
+            # The gain is linear: stored as a dB curve (amplitude minus one) so it folds with the other volume curves.
+            xfades[cid] = Curve(CURVE_SCALING_DB, [(x, y - 1.0, i) for x, y, i in pts]) if pts else None
+        layers.append(LayerDef(layer_id=lid, rtpcs=rtpcs, xfade_param=xparam, xfade_type=xtype, xfades=xfades))
+    if q + 1 != len(body):
+        raise BankFormatError(f"layer container {nd.id}: layers end at {q}, the object at {len(body)}")
+    nd.layers = layers
+    nd.layers_read = True
+
+
 def _parse_node(t: int, body: bytes, bank: str) -> HircNode:
     nd = HircNode(type=t, id=struct.unpack_from("<I", body, 0)[0], bank=bank, body=body)
     q = 4
@@ -423,10 +485,16 @@ def _parse_node(t: int, body: bytes, bank: str) -> HircNode:
             if pid in (PROP_VOLUME, PROP_MAKEUP_GAIN):
                 nd.gain_db += struct.unpack_from("<f", body, q + 1 + c + 4 * k)[0]
         try:
-            _read_base_rest(nd, body, q)
+            q = _read_base_rest(nd, body, q)
         except (struct.error, IndexError):
             nd.rtpcs = []            # a layout this reader does not follow: static gain only
             nd.base_params_read = False
+        if t == HIRC_LAYER and nd.base_params_read:
+            try:
+                _read_layers(nd, body, q)
+            except (struct.error, IndexError, BankFormatError):
+                nd.layers = []       # every child plays without its layer's RTPCs and cross-fade
+                nd.layers_read = False
     elif t == HIRC_ATTENUATION:
         try:
             _parse_attenuation(nd, body)
@@ -823,10 +891,31 @@ class Hierarchy:
         nearest attenuation's dry volume plus the ``Distance`` RTPCs on volume and make-up gain (dB over BW), the
         ``Distance`` RTPCs on the initial delay (s over BW), the ``Squadron_Speed`` RTPCs on pitch (cents over knots),
         the ``Engine_RPM`` RTPCs on volume (dB) and pitch (cents) over the engine RPM (RTPCs of a node and its parents
-        add up), and the sound's own loop."""
+        add up), and the sound's own loop. A node held by a layer of a layer container hears that layer's RTPCs too,
+        and the layer's cross-fade curve for it: on ``Distance`` and ``Engine_RPM`` folded into the distance and RPM
+        volume, on any other game parameter returned in ``crossfades``."""
         chain = self._chain(node_id)
         if not chain:
             return SoundShape()
+        heard: list[Rtpc] = []
+        xfades: dict[int, list[Curve]] = {}
+        for nd in chain:
+            heard += nd.rtpcs
+            parent = self.nodes.get(nd.parent) if nd.parent else None
+            if parent is None or parent.type != HIRC_LAYER:
+                continue
+            for lay in parent.layers:
+                if nd.id not in lay.xfades:
+                    continue
+                heard += lay.rtpcs
+                curve = lay.xfades[nd.id]
+                if curve is None or not lay.xfade_param:
+                    continue
+                if lay.xfade_param in (GAME_PARAM_DISTANCE, GAME_PARAM_ENGINE_RPM):
+                    heard.append(Rtpc(game_param=lay.xfade_param, rtpc_type=lay.xfade_type, accum=0,
+                                      param=RTPC_VOLUME, curve=curve))
+                else:
+                    xfades.setdefault(lay.xfade_param, []).append(curve)
         volume: list[Curve] = []
         for nd in chain:
             if nd.attenuation_id is not None:
@@ -838,18 +927,17 @@ class Hierarchy:
         pitch: list[Curve] = []
         rpm_vol: list[Curve] = []
         rpm_pitch: list[Curve] = []
-        for nd in chain:
-            for r in nd.rtpcs:
-                if r.game_param == GAME_PARAM_DISTANCE and r.param in (RTPC_VOLUME, RTPC_MAKEUP_GAIN):
-                    volume.append(r.curve)
-                elif r.game_param == GAME_PARAM_DISTANCE and r.param == RTPC_INITIAL_DELAY:
-                    delay.append(r.curve)
-                elif r.game_param == GAME_PARAM_SQUADRON_SPEED and r.param == RTPC_PITCH:
-                    pitch.append(r.curve)
-                elif r.game_param == GAME_PARAM_ENGINE_RPM and r.param in (RTPC_VOLUME, RTPC_MAKEUP_GAIN):
-                    rpm_vol.append(r.curve)
-                elif r.game_param == GAME_PARAM_ENGINE_RPM and r.param == RTPC_PITCH:
-                    rpm_pitch.append(r.curve)
+        for r in heard:
+            if r.game_param == GAME_PARAM_DISTANCE and r.param in (RTPC_VOLUME, RTPC_MAKEUP_GAIN):
+                volume.append(r.curve)
+            elif r.game_param == GAME_PARAM_DISTANCE and r.param == RTPC_INITIAL_DELAY:
+                delay.append(r.curve)
+            elif r.game_param == GAME_PARAM_SQUADRON_SPEED and r.param == RTPC_PITCH:
+                pitch.append(r.curve)
+            elif r.game_param == GAME_PARAM_ENGINE_RPM and r.param in (RTPC_VOLUME, RTPC_MAKEUP_GAIN):
+                rpm_vol.append(r.curve)
+            elif r.game_param == GAME_PARAM_ENGINE_RPM and r.param == RTPC_PITCH:
+                rpm_pitch.append(r.curve)
         return SoundShape(
             distance_db=_fold(volume, db=True),
             distance_delay_s=_fold(delay, db=False),
@@ -857,6 +945,7 @@ class Hierarchy:
             rpm_db=_fold(rpm_vol, db=True),
             rpm_pitch_cents=_fold(rpm_pitch, db=False),
             loop=chain[0].loop_count is not None,
+            crossfades=[(param, _fold(curves, db=True)) for param, curves in sorted(xfades.items())],
         )
 
     def chain_gain_db(self, node_id: int) -> float:
@@ -884,8 +973,10 @@ class Hierarchy:
 
 __all__ = [
     "ACTION_PLAY",
+    "GAME_PARAM_DEATH_TIME",
     "GAME_PARAM_DISTANCE",
     "GAME_PARAM_ENGINE_RPM",
+    "GAME_PARAM_NAMES",
     "GAME_PARAM_SQUADRON_SPEED",
     "PICK_RANDOM",
     "PICK_SEQUENCE",
@@ -897,11 +988,13 @@ __all__ = [
     "Hierarchy",
     "HircNode",
     "Layer",
+    "LayerDef",
     "MUTED_DB",
     "ResolvedCue",
     "Rtpc",
     "SoundShape",
     "SUPPORTED_BANK_VERSIONS",
     "fnv1_32",
+    "game_param_name",
     "read_bank",
 ]

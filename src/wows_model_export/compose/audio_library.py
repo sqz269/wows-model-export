@@ -50,8 +50,13 @@ Each layer also carries what it hears from the game's own parameters
 layers), ``distance_delay`` (``Distance`` on the initial delay),
 ``speed_pitch`` (``Squadron_Speed`` on pitch: the plane engines),
 ``engine_rpm`` / ``engine_rpm_pitch`` (``Engine_RPM`` on volume and pitch: the
-ship engines and wakes, over -3000 full astern .. 3000 full ahead) and
-``sound_loop`` (the sound loops on its own); the manifest's ``shape`` says how.
+ship engines and wakes, over -3000 full astern .. 3000 full ahead),
+``sound_loop`` (the sound loops on its own) and ``crossfade`` (a layer
+container's cross-fade on a game parameter no consumer drives yet, such as the
+sinking cues' ``DEATH_TIME``: until one does, every cross-faded layer plays at
+once); the manifest's ``shape`` says how. A sound held by a layer of a layer
+container (the L battleship engine's RPM bands, the torpedo launch's near and
+far layers) hears that layer's RTPCs and cross-fade too.
 
 ``clips`` maps each media id to the bytes it was decoded from (size and
 SHA-1): a later build decodes a clip again when its source changed, so a
@@ -88,6 +93,7 @@ from ..read.wwise_bnk import (
     Hierarchy,
     Layer,
     fnv1_32,
+    game_param_name,
     read_bank,
 )
 from ..toolkit import build as _build
@@ -245,6 +251,10 @@ def _layer_entry(layer: Layer, levels: dict[int, dict], h: Hierarchy | None = No
                                              "cents": [y for _, y in shape.rpm_pitch_cents]}
             if shape.loop:
                 entry["sound_loop"] = True
+            if shape.crossfades:
+                entry["crossfade"] = [{"param": game_param_name(param), "param_id": param,
+                                       "x": [x for x, _ in pts], "db": [y for _, y in pts]}
+                                      for param, pts in shape.crossfades if pts]
             if any(s != shape for s in shapes[1:]):
                 entry["shape_varies"] = True
     entry["variants"] = variants
@@ -398,7 +408,11 @@ def build_audio_set(
                   "speed_pitch {knots, cents}: Squadron_Speed RTPCs on pitch; engine_rpm {rpm, db} and "
                   "engine_rpm_pitch {rpm, cents}: Engine_RPM RTPCs on volume and make-up gain, and on "
                   "pitch (the engine RPM: -3000 full astern .. 3000 full ahead); sound_loop: the sound "
-                  "loops on its own; shape_varies: the layer's variants do not share one shape (the "
+                  "loops on its own; crossfade [{param, param_id, x, db}]: a layer container's "
+                  "cross-fade on a game parameter no consumer drives (DEATH_TIME: seconds since the "
+                  "ship died), the layer's level over it; a sound under a layer of a layer container "
+                  "hears that layer's RTPCs, and its cross-fade on Distance or Engine_RPM is folded "
+                  "into distance or engine_rpm; shape_varies: the layer's variants do not share one shape (the "
                   "first one's is given); linear between points"),
         "layers": ("every layer starts delay_ms (+ a random offset in delay_mod_ms) after the cue "
                    "starts; pick random: one variant at random, sequence: the steps in order (one "
