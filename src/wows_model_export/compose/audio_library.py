@@ -34,6 +34,20 @@ must be the game's own names. Each variant carries its decoded levels
 mutes (``gain_db`` <= -90) are left out. A cue whose event is missing, or resolves
 to no media, is reported and left out; the build still writes the rest.
 
+Each layer carries how the game plays it (:class:`~wows_model_export.read.wwise_bnk.Layer`):
+``delay_ms`` (+ ``delay_mod_ms``, a random offset range) after the cue's start;
+``pick`` ``random`` or ``sequence`` (then ``steps``: variant indexes per step,
+in play order); ``play`` ``step`` (one variant per play) or ``continuous``
+(then ``transition``, ``transition_ms``, ``transition_mod_ms``, ``loop_count``
+with 0 = until stopped, and ``retrigger_ms`` for a trigger rate). A layer
+whose loudest static gain is at or below ``RTPC_LIKELY_DB`` is marked
+``likely_rtpc_driven``: the game raises it through an RTPC this reader does
+not read, so its static gain says nothing about how loud it plays.
+
+``clips`` maps each media id to the bytes it was decoded from (size and
+SHA-1): a later build decodes a clip again when its source changed, so a
+game update that keeps a media id but changes the sound is not missed.
+
 The decoder is ``--decoder``, else ``WOWS_VGMSTREAM_CLI``, else
 ``vgmstream-cli`` on PATH.
 """
@@ -41,8 +55,10 @@ The decoder is ``--decoder``, else ``WOWS_VGMSTREAM_CLI``, else
 from __future__ import annotations
 
 import array
+import hashlib
 import json
 import math
+import operator
 import os
 import shutil
 import subprocess
@@ -61,6 +77,7 @@ from ..read.wwise_bnk import (
     STREAM_STREAMED,
     BankFormatError,
     Hierarchy,
+    Layer,
     fnv1_32,
     read_bank,
 )
@@ -70,6 +87,9 @@ from ..toolkit import vfs
 SPEC_SCHEMA = "wows-audio-set-spec/v1"
 MANIFEST_SCHEMA = "wows-audio-set/v1"
 DEFAULT_SPEC = "battle_core"
+
+# A layer this quiet at its static gain is brought up by an RTPC (the reader reads none).
+RTPC_LIKELY_DB = -60.0
 
 
 @dataclass
@@ -158,10 +178,40 @@ def _measure(wav_path: Path) -> dict:
     if sys.byteorder != "little":
         a.byteswap()
     peak = max(max(a), -min(a)) if len(a) else 0
-    rms = math.sqrt(math.sumprod(a, a) / len(a)) if len(a) else 0.0
+    rms = math.sqrt(sum(map(operator.mul, a, a)) / len(a)) if len(a) else 0.0
     out["peak_dbfs"] = round(20 * math.log10(peak / 32768.0), 2) if peak else -120.0
     out["rms_dbfs"] = round(20 * math.log10(rms / 32768.0), 2) if rms > 0 else -120.0
     return out
+
+
+def _layer_entry(layer: Layer, levels: dict[int, dict]) -> dict | None:
+    """One manifest layer: its decodable variants and how the game plays it (None when no variant decoded)."""
+    keep = [k for k, m in enumerate(layer.variants) if m in levels]
+    if not keep:
+        return None
+    variants = [{"media_id": layer.variants[k], "file": f"clips/{layer.variants[k]}.wav",
+                 "gain_db": layer.gains_db[k], **levels[layer.variants[k]]} for k in keep]
+    entry: dict = {"delay_ms": layer.delay_ms}
+    if any(layer.delay_mod_ms):
+        entry["delay_mod_ms"] = list(layer.delay_mod_ms)
+    entry["pick"] = layer.pick
+    if layer.steps is not None:
+        new_index = {old: new for new, old in enumerate(keep)}
+        steps = [[new_index[j] for j in st if j in new_index] for st in layer.steps]
+        entry["steps"] = [st for st in steps if st]
+    entry["play"] = "continuous" if layer.continuous else "step"
+    if layer.continuous:
+        entry["transition"] = layer.transition
+        entry["transition_ms"] = layer.transition_ms
+        if any(layer.transition_mod_ms):
+            entry["transition_mod_ms"] = list(layer.transition_mod_ms)
+        entry["loop_count"] = layer.loop_count
+        if layer.retrigger_ms is not None:
+            entry["retrigger_ms"] = layer.retrigger_ms
+    if max(v["gain_db"] for v in variants) <= RTPC_LIKELY_DB:
+        entry["likely_rtpc_driven"] = True
+    entry["variants"] = variants
+    return entry
 
 
 def build_audio_set(
@@ -221,23 +271,36 @@ def build_audio_set(
     if streamed:
         _extract([f"/banks/streamed/{m}.wem" for m in streamed], cache, cfg)
 
+    # A clip is reused only when the bytes it was decoded from are the same (the last manifest's
+    # "clips"): the clips folder is not per build, the bank cache is.
+    manifest_path = set_dir / "manifest.json"
+    before: dict[str, dict] = {}
+    if manifest_path.is_file():
+        try:
+            before = json.loads(manifest_path.read_text(encoding="utf-8")).get("clips") or {}
+        except (OSError, ValueError):
+            before = {}
     decoded = reused = 0
     levels: dict[int, dict] = {}
+    sources: dict[str, dict] = {}
     missing: set[int] = set()
     with tempfile.TemporaryDirectory(prefix="wows_audio_") as tmp:
         for m in media_ids:
             wav = clips_dir / f"{m}.wav"
-            if wav.is_file() and not rebuild:
+            src = cache / "banks" / "streamed" / f"{m}.wem"
+            if m in streamed and src.is_file():
+                blob = src.read_bytes()
+            else:
+                blob = h.media(m)
+                if blob is None:
+                    missing.add(m)
+                    continue
+                src = Path(tmp) / f"{m}.wem"
+                src.write_bytes(blob)
+            origin = {"source_bytes": len(blob), "source_sha1": hashlib.sha1(blob).hexdigest()}
+            if wav.is_file() and not rebuild and before.get(str(m)) == origin:
                 reused += 1
             else:
-                src = cache / "banks" / "streamed" / f"{m}.wem"
-                if m not in streamed or not src.is_file():
-                    blob = h.media(m)
-                    if blob is None:
-                        missing.add(m)
-                        continue
-                    src = Path(tmp) / f"{m}.wem"
-                    src.write_bytes(blob)
                 proc = subprocess.run([str(dec), "-o", str(wav), str(src)],
                                       capture_output=True, text=True)
                 if proc.returncode != 0 or not wav.is_file():
@@ -246,6 +309,7 @@ def build_audio_set(
                     continue
                 decoded += 1
             levels[m] = _measure(wav)
+            sources[str(m)] = origin
     if missing:
         warnings.append(f"{len(missing)} media id(s) not found or not decoded: "
                         f"{sorted(missing)[:12]}{' ...' if len(missing) > 12 else ''}")
@@ -254,10 +318,9 @@ def build_audio_set(
     for cue, r in resolved:
         layers = []
         for layer in r.layers:
-            variants = [{"media_id": m, "file": f"clips/{m}.wav", "gain_db": g, **levels[m]}
-                        for m, g in zip(layer.variants, layer.gains_db, strict=True) if m in levels]
-            if variants:
-                layers.append({"variants": variants})
+            entry = _layer_entry(layer, levels)
+            if entry is not None:
+                layers.append(entry)
         if not layers:
             failed.append(cue["key"])
             warnings.append(f"{cue['key']}: no decodable media")
@@ -288,9 +351,18 @@ def build_audio_set(
         "format": {"container": "wav", "sample_format": "pcm_s16le"},
         "levels": ("peak_dbfs / rms_dbfs: the decoded file; gain_db: the game's static "
                    "Volume + MakeUpGain summed from the sound up its hierarchy (no buses, "
-                   "RTPCs or attenuation); variants at or below MUTED_DB are left out"),
+                   "RTPCs or attenuation); variants at or below MUTED_DB are left out; a layer "
+                   f"whose loudest gain_db is at or below {RTPC_LIKELY_DB:g} is likely_rtpc_driven"),
+        "layers": ("every layer starts delay_ms (+ a random offset in delay_mod_ms) after the cue "
+                   "starts; pick random: one variant at random, sequence: the steps in order (one "
+                   "variant of each); play step: one variant per play, continuous: the next variant "
+                   "follows per transition (trigger_rate: retrigger_ms after the last one started; "
+                   "xfade_amp/xfade_power: cross-faded over transition_ms; delay: transition_ms "
+                   "after it ended; none/sample_accurate: when it ends), loop_count passes "
+                   "(0 = until the cue stops)"),
         "cues": cues_out,
         "failed": failed,
+        "clips": {k: sources[k] for k in sorted(sources, key=int)},
     }
     # Clips no cue names any more (a spec or game change) are removed.
     keep = {v["media_id"] for c in cues_out for layer in c["layers"] for v in layer["variants"]}
@@ -302,7 +374,6 @@ def build_audio_set(
     if pruned:
         log(f"audio: removed {pruned} clip(s) no cue uses")
 
-    manifest_path = set_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     clip_bytes = sum(p.stat().st_size for p in clips_dir.glob("*.wav"))
     return AudioSetResult(
@@ -314,4 +385,4 @@ def build_audio_set(
 
 
 __all__ = ["AudioSetResult", "build_audio_set", "find_decoder", "load_spec",
-           "MANIFEST_SCHEMA", "SPEC_SCHEMA", "DEFAULT_SPEC"]
+           "MANIFEST_SCHEMA", "RTPC_LIKELY_DB", "SPEC_SCHEMA", "DEFAULT_SPEC"]

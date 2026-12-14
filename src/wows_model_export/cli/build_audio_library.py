@@ -12,7 +12,8 @@ in ``<workspace>/libraries/audio/<set>/`` (``manifest.json`` +
 ``clips/<media id>.wav``); ``wows-publish --domains audio`` copies it to a
 consumer target.
 
-``--dry-run`` resolves every cue and prints its layers and media counts
+``--dry-run`` resolves every cue and prints its layers (variant count, ``@<delay>ms`` for a
+delayed layer, ``~<transition>`` for a continuous one) and media counts
 without decoding. ``--list-events`` prints the events of the named logic
 banks with the cue keys that use them (ids for events no spec names).
 """
@@ -97,7 +98,11 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 media = {m for layer in r.layers for m in layer.variants}
                 total |= media
-                shape = "+".join(str(len(layer.variants)) for layer in r.layers)
+                shape = "+".join(
+                    f"{len(layer.variants)}"
+                    + (f"@{layer.delay_ms:g}ms" if layer.delay_ms else "")
+                    + (f"~{layer.transition}" if layer.continuous else "")
+                    for layer in r.layers)
                 flag = " approx" if r.approximate else ""
                 print(f"{c['key']}: layers {shape or 'none'} media {len(media)}{flag}  "
                       f"[{'; '.join(r.switch_path)}]")
