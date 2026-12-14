@@ -37,7 +37,7 @@ to no media, is reported and left out; the build still writes the rest.
 Each layer carries how the game plays it (:class:`~wows_model_export.read.wwise_bnk.Layer`):
 ``delay_ms`` (+ ``delay_mod_ms``, a random offset range) after the cue's start;
 ``pick`` ``random`` or ``sequence`` (then ``steps``: variant indexes per step,
-in play order); ``play`` ``step`` (one variant per play) or ``continuous``
+in play order, and the same flat as ``steps_flat`` + ``step_lengths``); ``play`` ``step`` (one variant per play) or ``continuous``
 (then ``transition``, ``transition_ms``, ``transition_mod_ms``, ``loop_count``
 with 0 = until stopped, and ``retrigger_ms`` for a trigger rate). A layer
 whose loudest static gain is at or below ``RTPC_LIKELY_DB`` is marked
@@ -48,7 +48,9 @@ Each layer also carries what it hears from the game's own parameters
 (:meth:`~wows_model_export.read.wwise_bnk.Hierarchy.sound_shape`): ``distance``
 (the attenuation and the ``Distance`` RTPCs on volume: a cue's near and far
 layers), ``distance_delay`` (``Distance`` on the initial delay),
-``speed_pitch`` (``Squadron_Speed`` on pitch: the plane engines) and
+``speed_pitch`` (``Squadron_Speed`` on pitch: the plane engines),
+``engine_rpm`` / ``engine_rpm_pitch`` (``Engine_RPM`` on volume and pitch: the
+ship engines and wakes, over -3000 full astern .. 3000 full ahead) and
 ``sound_loop`` (the sound loops on its own); the manifest's ``shape`` says how.
 
 ``clips`` maps each media id to the bytes it was decoded from (size and
@@ -207,6 +209,10 @@ def _layer_entry(layer: Layer, levels: dict[int, dict], h: Hierarchy | None = No
         new_index = {old: new for new, old in enumerate(keep)}
         steps = [[new_index[j] for j in st if j in new_index] for st in layer.steps]
         entry["steps"] = [st for st in steps if st]
+        # The same steps flat (a consumer whose JSON reader takes no nested lists): the variant indexes in step order,
+        # and each step's count of them.
+        entry["steps_flat"] = [j for st in entry["steps"] for j in st]
+        entry["step_lengths"] = [len(st) for st in entry["steps"]]
     entry["play"] = "continuous" if layer.continuous else "step"
     if layer.continuous:
         entry["transition"] = layer.transition
@@ -232,6 +238,11 @@ def _layer_entry(layer: Layer, levels: dict[int, dict], h: Hierarchy | None = No
             if shape.speed_pitch_cents:
                 entry["speed_pitch"] = {"knots": [x for x, _ in shape.speed_pitch_cents],
                                         "cents": [y for _, y in shape.speed_pitch_cents]}
+            if shape.rpm_db:
+                entry["engine_rpm"] = {"rpm": [x for x, _ in shape.rpm_db], "db": [y for _, y in shape.rpm_db]}
+            if shape.rpm_pitch_cents and any(abs(y) > 1e-3 for _, y in shape.rpm_pitch_cents):
+                entry["engine_rpm_pitch"] = {"rpm": [x for x, _ in shape.rpm_pitch_cents],
+                                             "cents": [y for _, y in shape.rpm_pitch_cents]}
             if shape.loop:
                 entry["sound_loop"] = True
             if any(s != shape for s in shapes[1:]):
@@ -384,12 +395,14 @@ def build_audio_set(
                   "volume and make-up gain (the level the layer plays at that distance in BW, on top "
                   "of gain_db; past the last point the last value holds); distance_delay {bw, s}: "
                   "Distance RTPCs on the initial delay (the layer starts that much later); "
-                  "speed_pitch {knots, cents}: Squadron_Speed RTPCs on pitch; sound_loop: the sound "
+                  "speed_pitch {knots, cents}: Squadron_Speed RTPCs on pitch; engine_rpm {rpm, db} and "
+                  "engine_rpm_pitch {rpm, cents}: Engine_RPM RTPCs on volume and make-up gain, and on "
+                  "pitch (the engine RPM: -3000 full astern .. 3000 full ahead); sound_loop: the sound "
                   "loops on its own; shape_varies: the layer's variants do not share one shape (the "
                   "first one's is given); linear between points"),
         "layers": ("every layer starts delay_ms (+ a random offset in delay_mod_ms) after the cue "
                    "starts; pick random: one variant at random, sequence: the steps in order (one "
-                   "variant of each); play step: one variant per play, continuous: the next variant "
+                   "variant of each; steps, and flat as steps_flat + step_lengths); play step: one variant per play, continuous: the next variant "
                    "follows per transition (trigger_rate: retrigger_ms after the last one started; "
                    "xfade_amp/xfade_power: cross-faded over transition_ms; delay: transition_ms "
                    "after it ended; none/sample_accurate: when it ends), loop_count passes "

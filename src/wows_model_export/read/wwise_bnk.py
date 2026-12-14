@@ -22,7 +22,7 @@ The resolver walks an event down to its media and returns it as
 *layers*: every layer starts when the cue starts, or ``delay_ms`` after
 it, and plays one of its *variants*. Switch containers follow the switch
 values the caller passes (by group name), else the container's default
-switch. A random/sequence container's own play settings are read (its
+switch; every child assigned to the value plays (a switch package is a list). A random/sequence container's own play settings are read (its
 mode, step or continuous play, loop count, transition and transition
 time) and carried on its layer:
 
@@ -59,6 +59,9 @@ consumer can drive without Wwise:
   layers sound later the farther away they are).
 - ``speed_pitch_cents``: ``Squadron_Speed`` RTPCs on pitch (the plane
   engines), over the squadron's speed in knots.
+- ``rpm_db`` / ``rpm_pitch_cents``: ``Engine_RPM`` RTPCs on volume and make-up
+  gain (dB) and on pitch (cents), over the ship's engine RPM (the ship engines
+  and the bow wakes: silent at 0, full from a tenth of either way).
 - ``loop``: the sound loops on its own (an engine's bed), else it plays once.
 
 States, buses, the game's user-volume RTPCs and every other parameter are
@@ -154,9 +157,11 @@ def fnv1_32(name: str) -> int:
 
 
 # The game parameters a consumer drives (named by the game's own strings): the distance to the camera, in world units
-# (BW), and a squadron's speed, in knots.
+# (BW), a squadron's speed, in knots, and a ship's engine RPM (-3000 full astern .. 3000 full ahead on the curves the
+# ship engines and wakes carry).
 GAME_PARAM_DISTANCE = fnv1_32("Distance")
 GAME_PARAM_SQUADRON_SPEED = fnv1_32("Squadron_Speed")
+GAME_PARAM_ENGINE_RPM = fnv1_32("Engine_RPM")
 
 
 def _sections(data: bytes) -> dict[str, tuple[int, int]]:
@@ -243,6 +248,8 @@ class SoundShape:
     distance_db: list[tuple[float, float]] | None = None
     distance_delay_s: list[tuple[float, float]] | None = None
     speed_pitch_cents: list[tuple[float, float]] | None = None
+    rpm_db: list[tuple[float, float]] | None = None
+    rpm_pitch_cents: list[tuple[float, float]] | None = None
     loop: bool = False
 
 
@@ -527,8 +534,8 @@ class _Part(Layer):
 
 def _fold(curves: list[Curve], db: bool) -> list[tuple[float, float]] | None:
     """The sum of ``curves`` (in dB when ``db``: each dB curve's amplitude converted, the sum floored at SILENT_DB),
-    sampled at every curve's points and every SHAPE_GRID between them, without the points a straight line through their
-    neighbours gives within SHAPE_TOLERANCE. None when there is no curve."""
+    sampled at every curve's points and every SHAPE_GRID between them, without the points the kept points' straight
+    lines give within SHAPE_TOLERANCE (every dropped point is checked against its chord). None when there is no curve."""
     curves = [c for c in curves if c.points]
     if not curves:
         return None
@@ -543,15 +550,22 @@ def _fold(curves: list[Curve], db: bool) -> list[tuple[float, float]] | None:
         return sum(c.at(x) for c in curves)
 
     pts = [(round(x, 2), round(value(x), 3)) for x in xs]
-    keep = [pts[0]]
+    # A point is dropped only while the straight line from the last kept point to the next one passes within
+    # SHAPE_TOLERANCE of EVERY point dropped since (checking the middle point alone let a slow bend drift away: a wake's
+    # level, linear in amplitude over the engine RPM, lost 15 dB at a third of full ahead).
+    keep_at = [0]
     for i in range(1, len(pts) - 1):
-        (x0, y0), (x1, y1), (x2, y2) = keep[-1], pts[i], pts[i + 1]
-        line = y0 + (y2 - y0) * (x1 - x0) / (x2 - x0) if x2 > x0 else y0
-        if abs(line - y1) > SHAPE_TOLERANCE:
-            keep.append(pts[i])
+        x0, y0 = pts[keep_at[-1]]
+        x2, y2 = pts[i + 1]
+        for j in range(keep_at[-1] + 1, i + 1):
+            xj, yj = pts[j]
+            line = y0 + (y2 - y0) * (xj - x0) / (x2 - x0) if x2 > x0 else y0
+            if abs(line - yj) > SHAPE_TOLERANCE:
+                keep_at.append(i)
+                break
     if len(pts) > 1:
-        keep.append(pts[-1])
-    return keep
+        keep_at.append(len(pts) - 1)
+    return [pts[k] for k in keep_at]
 
 
 def _play_order(nd: HircNode) -> list[int]:
@@ -719,7 +733,12 @@ class Hierarchy:
                 if not pick:
                     return []
                 path.append(f"{label(nd.group_id or 0)}={label(value or 0)}")
-                return walk(pick[0], depth + 1)
+                # A switch value plays every child assigned to it (Wwise's switch package is a list): the ship
+                # engines' and wakes' values hold a muted placeholder beside the real sound.
+                out = []
+                for c in pick:
+                    out += walk(c, depth + 1)
+                return out
             return []
 
         parts: list[_Part] = []
@@ -802,8 +821,9 @@ class Hierarchy:
     def sound_shape(self, node_id: int) -> SoundShape:
         """What sound object ``node_id`` hears from the game's own parameters, folded down its chain of parents: the
         nearest attenuation's dry volume plus the ``Distance`` RTPCs on volume and make-up gain (dB over BW), the
-        ``Distance`` RTPCs on the initial delay (s over BW), the ``Squadron_Speed`` RTPCs on pitch (cents over knots)
-        (RTPCs of a node and its parents add up), and the sound's own loop."""
+        ``Distance`` RTPCs on the initial delay (s over BW), the ``Squadron_Speed`` RTPCs on pitch (cents over knots),
+        the ``Engine_RPM`` RTPCs on volume (dB) and pitch (cents) over the engine RPM (RTPCs of a node and its parents
+        add up), and the sound's own loop."""
         chain = self._chain(node_id)
         if not chain:
             return SoundShape()
@@ -816,6 +836,8 @@ class Hierarchy:
                 break
         delay: list[Curve] = []
         pitch: list[Curve] = []
+        rpm_vol: list[Curve] = []
+        rpm_pitch: list[Curve] = []
         for nd in chain:
             for r in nd.rtpcs:
                 if r.game_param == GAME_PARAM_DISTANCE and r.param in (RTPC_VOLUME, RTPC_MAKEUP_GAIN):
@@ -824,10 +846,16 @@ class Hierarchy:
                     delay.append(r.curve)
                 elif r.game_param == GAME_PARAM_SQUADRON_SPEED and r.param == RTPC_PITCH:
                     pitch.append(r.curve)
+                elif r.game_param == GAME_PARAM_ENGINE_RPM and r.param in (RTPC_VOLUME, RTPC_MAKEUP_GAIN):
+                    rpm_vol.append(r.curve)
+                elif r.game_param == GAME_PARAM_ENGINE_RPM and r.param == RTPC_PITCH:
+                    rpm_pitch.append(r.curve)
         return SoundShape(
             distance_db=_fold(volume, db=True),
             distance_delay_s=_fold(delay, db=False),
             speed_pitch_cents=_fold(pitch, db=False),
+            rpm_db=_fold(rpm_vol, db=True),
+            rpm_pitch_cents=_fold(rpm_pitch, db=False),
             loop=chain[0].loop_count is not None,
         )
 
@@ -857,6 +885,7 @@ class Hierarchy:
 __all__ = [
     "ACTION_PLAY",
     "GAME_PARAM_DISTANCE",
+    "GAME_PARAM_ENGINE_RPM",
     "GAME_PARAM_SQUADRON_SPEED",
     "PICK_RANDOM",
     "PICK_SEQUENCE",

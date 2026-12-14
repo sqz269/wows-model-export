@@ -1,0 +1,465 @@
+{
+  "schema": "wows-audio-set-spec/v1",
+  "set": "battle_ships",
+  "quality": "Ultra",
+  "banks": [
+    "Init",
+    "logic_weapons_torpedo",
+    "content_weapons_torpedo",
+    "logic_weapons_secondary",
+    "content_weapons_secondary",
+    "logic_ship_engines",
+    "content_ship_engines",
+    "logic_damage_hits_explosions",
+    "content_damage_hits_explosions",
+    "logic_damage_vehicle",
+    "content_damage_vehicle",
+    "logic_plane_all",
+    "content_plane_all"
+  ],
+  "cues": [
+    {
+      "key": "torpedo/launch",
+      "event": "Play_Ship_Weapon_TA_Shot",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "note": "a ship's torpedo launch (the tubes' salvo)"
+    },
+    {
+      "key": "torpedo/launch_own",
+      "event": "Play_Ship_Weapon_TA_Shot",
+      "switches": {
+        "IsPlayer": "TRUE"
+      },
+      "note": "the player's own torpedo launch"
+    },
+    {
+      "key": "secondary/shot",
+      "event": "Play_Ship_Weapon_Secondary_Shot",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "ModState": "Off"
+      },
+      "note": "a secondary battery's salvo, every calibre (the game has one secondary event)"
+    },
+    {
+      "key": "secondary/shot_own",
+      "event": "Play_Ship_Weapon_Secondary_Shot",
+      "switches": {
+        "IsPlayer": "TRUE",
+        "ModState": "Off",
+        "WEAPON_TYPE": "WEAPON_TYPE_SECONDARY"
+      },
+      "note": "the player's own secondaries"
+    },
+    {
+      "key": "ship_engine/battleship_XS_SteamTurbine",
+      "event": "Play_Engine_Battleship_XS_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/battleship_S_SteamTurbine",
+      "event": "Play_Engine_Battleship_S_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/battleship_L_SteamTurbine",
+      "event": "Play_Engine_Battleship_L_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/battleship_XL_SteamTurbine",
+      "event": "Play_Engine_Battleship_XL_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/battleship_XXL_SteamTurbine",
+      "event": "Play_Engine_Battleship_XXL_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/cruiser_XS_SteamTurbine",
+      "event": "Play_Engine_Cruiser_XS_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/cruiser_S_SteamTurbine",
+      "event": "Play_Engine_Cruiser_S_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/cruiser_M_SteamTurbine",
+      "event": "Play_Engine_Cruiser_M_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/cruiser_L_SteamTurbine",
+      "event": "Play_Engine_Cruiser_L_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/cruiser_XL_SteamTurbine",
+      "event": "Play_Engine_Cruiser_XL_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/cruiser_XXL_SteamTurbine",
+      "event": "Play_Engine_Cruiser_XXL_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/destroyer_XS_SteamTurbine",
+      "event": "Play_Engine_Destroyer_XS_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/destroyer_S_SteamTurbine",
+      "event": "Play_Engine_Destroyer_S_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/destroyer_M_SteamTurbine",
+      "event": "Play_Engine_Destroyer_M_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/destroyer_L_SteamTurbine",
+      "event": "Play_Engine_Destroyer_L_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/destroyer_XL_SteamTurbine",
+      "event": "Play_Engine_Destroyer_XL_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/destroyer_XXL_SteamTurbine",
+      "event": "Play_Engine_Destroyer_XXL_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/aircarrier_XS_SteamTurbine",
+      "event": "Play_Engine_AirCarrier_XS_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_engine/auxiliary_XS_SteamTurbine",
+      "event": "Play_Engine_Auxiliary_XS_SteamTurbine",
+      "switches": {
+        "IsPlayer": "FALSE"
+      },
+      "loop": true,
+      "note": "a ship's engine while it lives; level and pitch by Engine_RPM"
+    },
+    {
+      "key": "ship_wake/battleship",
+      "event": "Play_Physics_Water_Cut_NewWater_Battleship",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above"
+      },
+      "loop": true,
+      "note": "the bow's water cut while the ship makes way ahead; level by Engine_RPM"
+    },
+    {
+      "key": "ship_astern/battleship",
+      "event": "Play_Physics_Backward_Battleship",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above"
+      },
+      "loop": true,
+      "note": "the wash while the ship goes astern"
+    },
+    {
+      "key": "ship_wake/cruiser",
+      "event": "Play_Physics_Water_Cut_NewWater_Cruiser",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above"
+      },
+      "loop": true,
+      "note": "the bow's water cut while the ship makes way ahead; level by Engine_RPM"
+    },
+    {
+      "key": "ship_astern/cruiser",
+      "event": "Play_Physics_Backward_Cruiser",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above"
+      },
+      "loop": true,
+      "note": "the wash while the ship goes astern"
+    },
+    {
+      "key": "ship_wake/destroyer",
+      "event": "Play_Physics_Water_Cut_NewWater_Destroyer",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above"
+      },
+      "loop": true,
+      "note": "the bow's water cut while the ship makes way ahead; level by Engine_RPM"
+    },
+    {
+      "key": "ship_astern/destroyer",
+      "event": "Play_Physics_Backward_Destroyer",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above"
+      },
+      "loop": true,
+      "note": "the wash while the ship goes astern"
+    },
+    {
+      "key": "ship_wake/aircarrier",
+      "event": "Play_Physics_Water_Cut_NewWater_AirCarrier",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above"
+      },
+      "loop": true,
+      "note": "the bow's water cut while the ship makes way ahead; level by Engine_RPM"
+    },
+    {
+      "key": "ship_astern/aircarrier",
+      "event": "Play_Physics_Backward_AirCarrier",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above"
+      },
+      "loop": true,
+      "note": "the wash while the ship goes astern"
+    },
+    {
+      "key": "ship_wake/auxiliary",
+      "event": "Play_Physics_Water_Cut_NewWater_Auxiliary",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above"
+      },
+      "loop": true,
+      "note": "the bow's water cut while the ship makes way ahead; level by Engine_RPM"
+    },
+    {
+      "key": "ship_astern/auxiliary",
+      "event": "Play_Physics_Backward_Auxiliary",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above"
+      },
+      "loop": true,
+      "note": "the wash while the ship goes astern"
+    },
+    {
+      "key": "ship/fire",
+      "event": "Play_Damage_Ship_Fire",
+      "switches": {
+        "Peculiarity": "Default",
+        "IsPlayer": "FALSE",
+        "buoyancy": "Surface"
+      },
+      "loop": true,
+      "note": "a ship burning (any of its fire zones)"
+    },
+    {
+      "key": "ship/fire_own",
+      "event": "Play_Damage_Ship_Fire",
+      "switches": {
+        "Peculiarity": "Default",
+        "IsPlayer": "TRUE",
+        "buoyancy": "Surface"
+      },
+      "loop": true
+    },
+    {
+      "key": "ship/flooding",
+      "event": "Play_Damage_Ship_Flooding",
+      "switches": {
+        "Peculiarity": "Default",
+        "IsPlayer": "FALSE",
+        "buoyancy": "Surface"
+      },
+      "loop": true,
+      "note": "a ship flooding"
+    },
+    {
+      "key": "ship/flooding_own",
+      "event": "Play_Damage_Ship_Flooding",
+      "switches": {
+        "Peculiarity": "Default",
+        "IsPlayer": "TRUE",
+        "Player_Peculiarity": "Default",
+        "Vehicle_Type": "CRUISER",
+        "Engine_Type": "SteamTurbine",
+        "buoyancy": "Surface"
+      },
+      "loop": true
+    },
+    {
+      "key": "ship/sinking",
+      "event": "Play_Damage_Death",
+      "switches": {
+        "IsPlayer": "FALSE",
+        "buoyancy": "Surface"
+      },
+      "note": "a ship's death: its blast, the far blast late by the distance, and the breaking and sinking"
+    },
+    {
+      "key": "ship/sinking_own_bb_default",
+      "event": "Play_Damage_Death",
+      "switches": {
+        "IsPlayer": "TRUE",
+        "Vehicle_Type": "Battleship",
+        "Vehicle_Death_Type": "Default",
+        "Vehicle_Death_Fault": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above",
+        "buoyancy": "Surface"
+      },
+      "note": "the player's own ship's death by its class group and cause"
+    },
+    {
+      "key": "ship/sinking_own_bb_detonate",
+      "event": "Play_Damage_Death",
+      "switches": {
+        "IsPlayer": "TRUE",
+        "Vehicle_Type": "Battleship",
+        "Vehicle_Death_Type": "DETONATE",
+        "Vehicle_Death_Fault": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above",
+        "buoyancy": "Surface"
+      },
+      "note": "the player's own ship's death by its class group and cause"
+    },
+    {
+      "key": "ship/sinking_own_ca_default",
+      "event": "Play_Damage_Death",
+      "switches": {
+        "IsPlayer": "TRUE",
+        "Vehicle_Type": "CRUISER",
+        "Vehicle_Death_Type": "Default",
+        "Vehicle_Death_Fault": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above",
+        "buoyancy": "Surface"
+      },
+      "note": "the player's own ship's death by its class group and cause"
+    },
+    {
+      "key": "ship/sinking_own_ca_detonate",
+      "event": "Play_Damage_Death",
+      "switches": {
+        "IsPlayer": "TRUE",
+        "Vehicle_Type": "CRUISER",
+        "Vehicle_Death_Type": "DETONATE",
+        "Vehicle_Death_Fault": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above",
+        "buoyancy": "Surface"
+      },
+      "note": "the player's own ship's death by its class group and cause"
+    },
+    {
+      "key": "ship/sinking_own_dd_default",
+      "event": "Play_Damage_Death",
+      "switches": {
+        "IsPlayer": "TRUE",
+        "Vehicle_Type": "Destroyer",
+        "Vehicle_Death_Type": "Default",
+        "Vehicle_Death_Fault": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above",
+        "buoyancy": "Surface"
+      },
+      "note": "the player's own ship's death by its class group and cause"
+    },
+    {
+      "key": "ship/sinking_own_dd_detonate",
+      "event": "Play_Damage_Death",
+      "switches": {
+        "IsPlayer": "TRUE",
+        "Vehicle_Type": "Destroyer",
+        "Vehicle_Death_Type": "DETONATE",
+        "Vehicle_Death_Fault": "FALSE",
+        "Camera_Water_Level": "Camera_Water_Level_Above",
+        "buoyancy": "Surface"
+      },
+      "note": "the player's own ship's death by its class group and cause"
+    },
+    {
+      "key": "plane/lost",
+      "event": "Play_Plane_Explo",
+      "note": "a plane shot down: its blast"
+    }
+  ]
+}
