@@ -44,6 +44,13 @@ whose loudest static gain is at or below ``RTPC_LIKELY_DB`` is marked
 ``likely_rtpc_driven``: the game raises it through an RTPC this reader does
 not read, so its static gain says nothing about how loud it plays.
 
+Each layer also carries what it hears from the game's own parameters
+(:meth:`~wows_model_export.read.wwise_bnk.Hierarchy.sound_shape`): ``distance``
+(the attenuation and the ``Distance`` RTPCs on volume: a cue's near and far
+layers), ``distance_delay`` (``Distance`` on the initial delay),
+``speed_pitch`` (``Squadron_Speed`` on pitch: the plane engines) and
+``sound_loop`` (the sound loops on its own); the manifest's ``shape`` says how.
+
 ``clips`` maps each media id to the bytes it was decoded from (size and
 SHA-1): a later build decodes a clip again when its source changed, so a
 game update that keeps a media id but changes the sound is not missed.
@@ -88,7 +95,7 @@ SPEC_SCHEMA = "wows-audio-set-spec/v1"
 MANIFEST_SCHEMA = "wows-audio-set/v1"
 DEFAULT_SPEC = "battle_core"
 
-# A layer this quiet at its static gain is brought up by an RTPC (the reader reads none).
+# A layer this quiet at its static gain is brought up by an RTPC on a parameter the reader does not fold.
 RTPC_LIKELY_DB = -60.0
 
 
@@ -184,8 +191,9 @@ def _measure(wav_path: Path) -> dict:
     return out
 
 
-def _layer_entry(layer: Layer, levels: dict[int, dict]) -> dict | None:
-    """One manifest layer: its decodable variants and how the game plays it (None when no variant decoded)."""
+def _layer_entry(layer: Layer, levels: dict[int, dict], h: Hierarchy | None = None) -> dict | None:
+    """One manifest layer: its decodable variants, how the game plays it and what it hears from the game's
+    parameters (``h``: the distance, delay and speed curves, the sound's own loop; None when no variant decoded)."""
     keep = [k for k, m in enumerate(layer.variants) if m in levels]
     if not keep:
         return None
@@ -210,6 +218,24 @@ def _layer_entry(layer: Layer, levels: dict[int, dict]) -> dict | None:
             entry["retrigger_ms"] = layer.retrigger_ms
     if max(v["gain_db"] for v in variants) <= RTPC_LIKELY_DB:
         entry["likely_rtpc_driven"] = True
+    if h is not None and layer.sound_nodes:
+        nodes = [layer.sound_nodes[k] for k in keep if k < len(layer.sound_nodes) and layer.sound_nodes[k]]
+        shapes = [h.sound_shape(n) for n in nodes]
+        if shapes:
+            shape = shapes[0]
+            if shape.distance_db:
+                entry["distance"] = {"bw": [x for x, _ in shape.distance_db],
+                                     "db": [y for _, y in shape.distance_db]}
+            if shape.distance_delay_s and any(abs(y) > 1e-3 for _, y in shape.distance_delay_s):
+                entry["distance_delay"] = {"bw": [x for x, _ in shape.distance_delay_s],
+                                           "s": [y for _, y in shape.distance_delay_s]}
+            if shape.speed_pitch_cents:
+                entry["speed_pitch"] = {"knots": [x for x, _ in shape.speed_pitch_cents],
+                                        "cents": [y for _, y in shape.speed_pitch_cents]}
+            if shape.loop:
+                entry["sound_loop"] = True
+            if any(s != shape for s in shapes[1:]):
+                entry["shape_varies"] = True
     entry["variants"] = variants
     return entry
 
@@ -318,7 +344,7 @@ def build_audio_set(
     for cue, r in resolved:
         layers = []
         for layer in r.layers:
-            entry = _layer_entry(layer, levels)
+            entry = _layer_entry(layer, levels, h)
             if entry is not None:
                 layers.append(entry)
         if not layers:
@@ -350,9 +376,17 @@ def build_audio_set(
         },
         "format": {"container": "wav", "sample_format": "pcm_s16le"},
         "levels": ("peak_dbfs / rms_dbfs: the decoded file; gain_db: the game's static "
-                   "Volume + MakeUpGain summed from the sound up its hierarchy (no buses, "
-                   "RTPCs or attenuation); variants at or below MUTED_DB are left out; a layer "
+                   "Volume + MakeUpGain summed from the sound up its hierarchy (no buses or "
+                   "states); variants at or below MUTED_DB are left out; a layer "
                    f"whose loudest gain_db is at or below {RTPC_LIKELY_DB:g} is likely_rtpc_driven"),
+        "shape": ("per layer, from its first variant's sound and that sound's parents: distance "
+                  "{bw, db}: the nearest attenuation's dry volume plus the game's Distance RTPCs on "
+                  "volume and make-up gain (the level the layer plays at that distance in BW, on top "
+                  "of gain_db; past the last point the last value holds); distance_delay {bw, s}: "
+                  "Distance RTPCs on the initial delay (the layer starts that much later); "
+                  "speed_pitch {knots, cents}: Squadron_Speed RTPCs on pitch; sound_loop: the sound "
+                  "loops on its own; shape_varies: the layer's variants do not share one shape (the "
+                  "first one's is given); linear between points"),
         "layers": ("every layer starts delay_ms (+ a random offset in delay_mod_ms) after the cue "
                    "starts; pick random: one variant at random, sequence: the steps in order (one "
                    "variant of each); play step: one variant per play, continuous: the next variant "

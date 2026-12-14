@@ -44,13 +44,30 @@ container's play cannot be carried on one layer: a random/sequence
 container whose children are themselves layered, or whose children carry
 play settings of their own, is flattened layer by layer.
 
-Only the containers' static settings are read: RTPCs, states, buses and
-attenuation are not, so a layer the game raises through an RTPC shows only
-its static gain (often -80 dB or less).
+Each node's ``NodeBaseParams`` are read in full (bank version 135): its
+attenuation (``AttenuationID``), its sound-level loop (``Loop``) and its
+RTPC curves. Attenuation objects (HIRC type 14) give the dry-volume curve
+over distance. :meth:`Hierarchy.sound_shape` folds what a sound hears from
+the game's own parameters, down its chain of parents, into curves a
+consumer can drive without Wwise:
+
+- ``distance_db``: the nearest attenuation's dry volume plus every
+  ``Distance`` RTPC on volume or make-up gain, in dB, over the distance in
+  the game's world units (BW). A cue's near and far layers differ here: the
+  guns' far booms are silent close by and full at 400 BW.
+- ``distance_delay_s``: ``Distance`` RTPCs on the initial delay (the far
+  layers sound later the farther away they are).
+- ``speed_pitch_cents``: ``Squadron_Speed`` RTPCs on pitch (the plane
+  engines), over the squadron's speed in knots.
+- ``loop``: the sound loops on its own (an engine's bed), else it plays once.
+
+States, buses, the game's user-volume RTPCs and every other parameter are
+not read. Curve shapes other than "constant" are taken as linear.
 """
 
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -65,6 +82,7 @@ HIRC_RANSEQ = 5
 HIRC_SWITCH = 6
 HIRC_ACTOR_MIXER = 7
 HIRC_LAYER = 9
+HIRC_ATTENUATION = 14
 _NODE_TYPES = (HIRC_SOUND, HIRC_RANSEQ, HIRC_SWITCH, HIRC_ACTOR_MIXER, HIRC_LAYER)
 
 ACTION_PLAY = 0x0403
@@ -77,6 +95,26 @@ PLUGIN_SILENCE = 0x00650002
 # summed down the hierarchy.
 PROP_VOLUME = 0x00
 PROP_MAKEUP_GAIN = 0x06
+# AkPropID (bank version 135): the node's attenuation object, and its sound-level loop count (0 = forever).
+PROP_ATTENUATION_ID = 0x46
+PROP_LOOP = 0x3A
+
+# AkRTPC_ParameterID (bank version 135) of the parameters a consumer drives.
+RTPC_VOLUME = 0
+RTPC_PITCH = 2
+RTPC_INITIAL_DELAY = 6
+RTPC_MAKEUP_GAIN = 7
+
+# AkCurveScaling: a dB curve stores linear amplitude minus one (-1 = silent, 0 = 0 dB).
+CURVE_SCALING_DB = 2
+# AkCurveInterpolation: Constant holds a point's value up to the next point.
+CURVE_INTERP_CONSTANT = 9
+# The floor of a dB curve (Wwise's -96.3 dB of silence).
+SILENT_DB = -96.3
+# A folded curve is sampled at its own points and every this many units between them.
+SHAPE_GRID = 10.0
+# Points a folded curve drops when the line through their neighbours is this close (dB, s or cents).
+SHAPE_TOLERANCE = 0.25
 
 # A variant at or below this static gain is muted in the game's own mix.
 MUTED_DB = -90.0
@@ -115,6 +153,12 @@ def fnv1_32(name: str) -> int:
     return h
 
 
+# The game parameters a consumer drives (named by the game's own strings): the distance to the camera, in world units
+# (BW), and a squadron's speed, in knots.
+GAME_PARAM_DISTANCE = fnv1_32("Distance")
+GAME_PARAM_SQUADRON_SPEED = fnv1_32("Squadron_Speed")
+
+
 def _sections(data: bytes) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     o = 0
@@ -147,6 +191,62 @@ class RanSeqParams:
 
 
 @dataclass
+class Curve:
+    """A Wwise curve: (x, y, interpolation to the next point) points; a dB curve stores linear amplitude minus one."""
+
+    scaling: int
+    points: list[tuple[float, float, int]]
+
+    def at(self, x: float) -> float:
+        """The stored value at ``x`` (clamped to the end points; every shape but Constant taken as linear)."""
+        pts = self.points
+        if not pts:
+            return 0.0
+        if x <= pts[0][0]:
+            return pts[0][1]
+        if x >= pts[-1][0]:
+            return pts[-1][1]
+        for (x0, y0, interp), (x1, y1, _) in zip(pts, pts[1:], strict=False):
+            if x <= x1:
+                if interp == CURVE_INTERP_CONSTANT or x1 <= x0:
+                    return y0
+                return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+        return pts[-1][1]
+
+    def db_at(self, x: float) -> float:
+        """The value at ``x`` in dB (a dB curve's stored amplitude converted; any other curve's value as stored)."""
+        y = self.at(x)
+        if self.scaling != CURVE_SCALING_DB:
+            return y
+        return max(SILENT_DB, 20.0 * math.log10(y + 1.0)) if y + 1.0 > 0.0 else SILENT_DB
+
+    @property
+    def xs(self) -> list[float]:
+        return [p[0] for p in self.points]
+
+
+@dataclass
+class Rtpc:
+    """One RTPC of a node: game parameter ``game_param`` drives parameter ``param`` through ``curve``."""
+
+    game_param: int
+    rtpc_type: int
+    accum: int
+    param: int
+    curve: Curve
+
+
+@dataclass
+class SoundShape:
+    """What a sound hears from the game's own parameters (:meth:`Hierarchy.sound_shape`)."""
+
+    distance_db: list[tuple[float, float]] | None = None
+    distance_delay_s: list[tuple[float, float]] | None = None
+    speed_pitch_cents: list[tuple[float, float]] | None = None
+    loop: bool = False
+
+
+@dataclass
 class HircNode:
     type: int
     id: int
@@ -165,6 +265,11 @@ class HircNode:
     default_switch: int | None = None
     switch_of_child: dict[int, list[int]] | None = None
     ranseq: RanSeqParams | None = None
+    attenuation_id: int | None = None     # AttenuationID prop
+    loop_count: int | None = None         # Loop prop (0 = forever); None: the sound plays once
+    rtpcs: list[Rtpc] = field(default_factory=list)
+    base_params_read: bool = False        # NodeBaseParams read to their end
+    volume_dry: Curve | None = None       # an attenuation object's (HIRC_ATTENUATION) dry-volume curve
 
 
 @dataclass
@@ -188,6 +293,102 @@ def _skip_fx_params(body: bytes, q: int) -> int:
     if n:
         q += 1 + 7 * n
     return q
+
+
+def _varint(body: bytes, q: int) -> tuple[int, int]:
+    # Wwise's variable-length count: 7 bits per byte, high bit = more follows.
+    v = 0
+    while True:
+        c = body[q]
+        q += 1
+        v = (v << 7) | (c & 0x7F)
+        if not c & 0x80:
+            return v, q
+
+
+def _read_curve_points(body: bytes, q: int, size: int) -> tuple[list[tuple[float, float, int]], int]:
+    pts = [struct.unpack_from("<ffI", body, q + 12 * i) for i in range(size)]
+    return [(float(x), float(y), int(i)) for x, y, i in pts], q + 12 * size
+
+
+def _read_rtpcs(body: bytes, q: int) -> tuple[list[Rtpc], int]:
+    # InitialRTPC: uNumCurves u16, then per RTPC: RTPCID u32, rtpcType u8, rtpcAccum u8, ParamID varint,
+    # rtpcCurveID u32, eScaling u8, ulSize u16, ulSize x (From f32, To f32, Interp u32).
+    n = struct.unpack_from("<H", body, q)[0]
+    q += 2
+    out: list[Rtpc] = []
+    for _ in range(n):
+        rid, rtype, accum = struct.unpack_from("<IBB", body, q)
+        q += 6
+        param, q = _varint(body, q)
+        _curve_id, scaling, size = struct.unpack_from("<IBH", body, q)
+        q += 7
+        pts, q = _read_curve_points(body, q, size)
+        out.append(Rtpc(game_param=rid, rtpc_type=rtype, accum=accum, param=param, curve=Curve(scaling, pts)))
+    return out, q
+
+
+def _read_base_rest(nd: HircNode, body: bytes, q: int) -> int:
+    """NodeBaseParams (bank version 135) from the AkPropBundle on: the attenuation and loop props, then through the
+    ranged modifiers, positioning, aux, advanced settings and state chunk to the RTPCs. Returns the end offset."""
+    c = body[q]
+    ids = body[q + 1:q + 1 + c]
+    for k, pid in enumerate(ids):
+        off = q + 1 + c + 4 * k
+        if pid == PROP_ATTENUATION_ID:
+            nd.attenuation_id = struct.unpack_from("<I", body, off)[0]
+        elif pid == PROP_LOOP:
+            nd.loop_count = struct.unpack_from("<i", body, off)[0]
+    q += 1 + 5 * c
+    c = body[q]                      # AkPropBundle<RANGED_MODIFIERS>: ids u8[c], (min f32, max f32)[c]
+    q += 1 + 9 * c
+    bits = body[q]                   # PositioningParams: uBitsPositioning
+    q += 1
+    if bits & 1 and (bits >> 1) & 1:  # positioning override with 3D: uBits3d, then the automation when not "emitter"
+        q += 1
+        if (bits >> 5) & 3:
+            q += 5                   # ePathMode u8, TransitionTime s32
+            nv = struct.unpack_from("<I", body, q)[0]
+            q += 4 + 16 * nv         # vertices (x, y, z f32, duration s32)
+            npl = struct.unpack_from("<I", body, q)[0]
+            q += 4 + 8 * npl + 12 * npl  # playlist items, then their 3D automation ranges
+    aux = body[q]                    # AuxParams: byBitVector, 4 aux bus ids when it has aux, reflections aux bus
+    q += 1 + (16 if (aux >> 3) & 1 else 0) + 4
+    q += 6                           # AdvSettingsParams
+    n, q = _varint(body, q)          # StateChunk: state props (id varint, accum u8, in-dB u8)
+    for _ in range(n):
+        _, q = _varint(body, q)
+        q += 2
+    n, q = _varint(body, q)          # state groups: id u32, sync u8, states (id u32, instance u32)
+    for _ in range(n):
+        q += 5
+        ns, q = _varint(body, q)
+        q += 8 * ns
+    nd.rtpcs, q = _read_rtpcs(body, q)
+    nd.base_params_read = True
+    return q
+
+
+def _parse_attenuation(nd: HircNode, body: bytes) -> None:
+    # CAkAttenuation (bank version 135): bIsConeEnabled u8 (+ 5 x f32 cone params), curveToUse s8[7]
+    # (0 = the dry volume's curve index, -1 none), NumCurves u8, curves (eScaling u8, ulSize u16, points), InitialRTPC.
+    q = 4
+    if body[q] & 1:
+        q += 20
+    q += 1
+    use = struct.unpack_from("<7b", body, q)
+    q += 7
+    n = body[q]
+    q += 1
+    curves: list[Curve] = []
+    for _ in range(n):
+        scaling, size = struct.unpack_from("<BH", body, q)
+        q += 3
+        pts, q = _read_curve_points(body, q, size)
+        curves.append(Curve(scaling, pts))
+    nd.rtpcs, q = _read_rtpcs(body, q)
+    if 0 <= use[0] < len(curves):
+        nd.volume_dry = curves[use[0]]
 
 
 def _parse_node(t: int, body: bytes, bank: str) -> HircNode:
@@ -214,6 +415,16 @@ def _parse_node(t: int, body: bytes, bank: str) -> HircNode:
         for k, pid in enumerate(ids):
             if pid in (PROP_VOLUME, PROP_MAKEUP_GAIN):
                 nd.gain_db += struct.unpack_from("<f", body, q + 1 + c + 4 * k)[0]
+        try:
+            _read_base_rest(nd, body, q)
+        except (struct.error, IndexError):
+            nd.rtpcs = []            # a layout this reader does not follow: static gain only
+            nd.base_params_read = False
+    elif t == HIRC_ATTENUATION:
+        try:
+            _parse_attenuation(nd, body)
+        except (struct.error, IndexError):
+            nd.volume_dry = None
     elif t == HIRC_EVENT:
         count = body[4]
         if count & 0x80:
@@ -270,6 +481,7 @@ class Layer:
     transition_ms: float = 0.0
     transition_mod_ms: tuple[float, float] = (0.0, 0.0)
     loop_count: int = 1          # continuous: passes through the variants; 0 = until stopped
+    sound_nodes: list[int] = field(default_factory=list)  # the sound object of each variant (Hierarchy.sound_shape)
 
     @property
     def retrigger_ms(self) -> float | None:
@@ -311,6 +523,35 @@ class _Part(Layer):
             steps=self.steps, continuous=self.continuous, transition=self.transition,
             transition_ms=self.transition_ms, transition_mod_ms=self.transition_mod_ms,
             loop_count=self.loop_count)
+
+
+def _fold(curves: list[Curve], db: bool) -> list[tuple[float, float]] | None:
+    """The sum of ``curves`` (in dB when ``db``: each dB curve's amplitude converted, the sum floored at SILENT_DB),
+    sampled at every curve's points and every SHAPE_GRID between them, without the points a straight line through their
+    neighbours gives within SHAPE_TOLERANCE. None when there is no curve."""
+    curves = [c for c in curves if c.points]
+    if not curves:
+        return None
+    xs = sorted({x for c in curves for x in c.xs})
+    lo, hi = xs[0], xs[-1]
+    grid = [lo + SHAPE_GRID * k for k in range(int((hi - lo) / SHAPE_GRID) + 1)]
+    xs = sorted(set(xs) | set(grid))
+
+    def value(x: float) -> float:
+        if db:
+            return max(SILENT_DB, sum(c.db_at(x) for c in curves))
+        return sum(c.at(x) for c in curves)
+
+    pts = [(round(x, 2), round(value(x), 3)) for x in xs]
+    keep = [pts[0]]
+    for i in range(1, len(pts) - 1):
+        (x0, y0), (x1, y1), (x2, y2) = keep[-1], pts[i], pts[i + 1]
+        line = y0 + (y2 - y0) * (x1 - x0) / (x2 - x0) if x2 > x0 else y0
+        if abs(line - y1) > SHAPE_TOLERANCE:
+            keep.append(pts[i])
+    if len(pts) > 1:
+        keep.append(pts[-1])
+    return keep
 
 
 def _play_order(nd: HircNode) -> list[int]:
@@ -441,6 +682,7 @@ class Hierarchy:
         names = names or {}
         path: list[str] = []
         state = {"approx": False, "muted": 0}
+        node_of: dict[tuple[int, float], int] = {}   # (media id, gain) -> the first sound object that plays it
 
         def label(i: int) -> str:
             return names.get(i, f"#{i}")
@@ -458,6 +700,7 @@ class Hierarchy:
                 if gain <= MUTED_DB:
                     state["muted"] += 1
                     return []
+                node_of.setdefault((nd.source_id, gain), nd.id)
                 return [_Part(items=[(nd.source_id, gain)])]
             if nd.type in (HIRC_LAYER, HIRC_ACTOR_MIXER):
                 out: list[_Part] = []
@@ -488,7 +731,7 @@ class Hierarchy:
         return ResolvedCue(
             event=event if isinstance(event, str) else f"#{eid}",
             event_id=eid,
-            layers=[p.layer() for p in parts if p.items],
+            layers=[replace(p.layer(), sound_nodes=[node_of.get(it, 0) for it in p.items]) for p in parts if p.items],
             switch_path=path,
             approximate=state["approx"],
             muted_variants=state["muted"],
@@ -546,6 +789,48 @@ class Hierarchy:
                 state["approx"] = True
         return merged
 
+    def _chain(self, node_id: int) -> list[HircNode]:
+        out: list[HircNode] = []
+        seen: set[int] = set()
+        nd = self.nodes.get(node_id)
+        while nd is not None and nd.id not in seen:
+            seen.add(nd.id)
+            out.append(nd)
+            nd = self.nodes.get(nd.parent) if nd.parent else None
+        return out
+
+    def sound_shape(self, node_id: int) -> SoundShape:
+        """What sound object ``node_id`` hears from the game's own parameters, folded down its chain of parents: the
+        nearest attenuation's dry volume plus the ``Distance`` RTPCs on volume and make-up gain (dB over BW), the
+        ``Distance`` RTPCs on the initial delay (s over BW), the ``Squadron_Speed`` RTPCs on pitch (cents over knots)
+        (RTPCs of a node and its parents add up), and the sound's own loop."""
+        chain = self._chain(node_id)
+        if not chain:
+            return SoundShape()
+        volume: list[Curve] = []
+        for nd in chain:
+            if nd.attenuation_id is not None:
+                att = self.nodes.get(nd.attenuation_id)
+                if att is not None and att.volume_dry is not None:
+                    volume.append(att.volume_dry)
+                break
+        delay: list[Curve] = []
+        pitch: list[Curve] = []
+        for nd in chain:
+            for r in nd.rtpcs:
+                if r.game_param == GAME_PARAM_DISTANCE and r.param in (RTPC_VOLUME, RTPC_MAKEUP_GAIN):
+                    volume.append(r.curve)
+                elif r.game_param == GAME_PARAM_DISTANCE and r.param == RTPC_INITIAL_DELAY:
+                    delay.append(r.curve)
+                elif r.game_param == GAME_PARAM_SQUADRON_SPEED and r.param == RTPC_PITCH:
+                    pitch.append(r.curve)
+        return SoundShape(
+            distance_db=_fold(volume, db=True),
+            distance_delay_s=_fold(delay, db=False),
+            speed_pitch_cents=_fold(pitch, db=False),
+            loop=chain[0].loop_count is not None,
+        )
+
     def chain_gain_db(self, node_id: int) -> float:
         """Volume + MakeUpGain summed from a node up through all its parents."""
         total = 0.0
@@ -571,17 +856,22 @@ class Hierarchy:
 
 __all__ = [
     "ACTION_PLAY",
+    "GAME_PARAM_DISTANCE",
+    "GAME_PARAM_SQUADRON_SPEED",
     "PICK_RANDOM",
     "PICK_SEQUENCE",
     "RanSeqParams",
     "TRANSITION_NAMES",
     "Bank",
+    "Curve",
     "BankFormatError",
     "Hierarchy",
     "HircNode",
     "Layer",
     "MUTED_DB",
     "ResolvedCue",
+    "Rtpc",
+    "SoundShape",
     "SUPPORTED_BANK_VERSIONS",
     "fnv1_32",
     "read_bank",
