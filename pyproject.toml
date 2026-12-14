@@ -74,6 +74,7 @@ wows-publish                 = "wows_model_export.cli.publish:main"
 wows-snapshot                = "wows_model_export.cli.snapshot:main"
 wows-build-projectile-library = "wows_model_export.cli.build_projectile_library:main"
 wows-build-aircraft-library  = "wows_model_export.cli.build_aircraft_library:main"
+wows-build-audio-library     = "wows_model_export.cli.build_audio_library:main"
 wows-build-decal-library     = "wows_model_export.cli.build_decal_library:main"
 wows-build-environment-library = "wows_model_export.cli.build_environment_library:main"
 wows-build-ammo-profiles     = "wows_model_export.cli.build_ammo_profiles:main"
@@ -104,7 +105,7 @@ include = ["wows_model_export*"]
 # subtree. Patterns are recursive — `**/*` covers index.html, the
 # fingerprinted JS/CSS chunks under assets/, and the .map sourcemaps.
 [tool.setuptools.package-data]
-wows_model_export = ["_static/webview/**/*", "_static/README.md"]
+wows_model_export = ["_static/webview/**/*", "_static/README.md", "compose/audio_sets/*.json"]
 
 [tool.ruff]
 target-version = "py311"

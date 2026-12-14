@@ -283,6 +283,7 @@ class PublishResult:
     library:      PublishCounts = PublishCounts()
     projectiles:  PublishCounts = PublishCounts()
     aircraft:     PublishCounts = PublishCounts()
+    audio:        PublishCounts = PublishCounts()
     decals:       PublishCounts = PublishCounts()
     environment:  PublishCounts = PublishCounts()
     maps:         PublishCounts = PublishCounts()

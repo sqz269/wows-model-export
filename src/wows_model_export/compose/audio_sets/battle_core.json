@@ -1,0 +1,870 @@
+{
+ "schema": "wows-audio-set-spec/v1",
+ "set": "battle_core",
+ "quality": "Ultra",
+ "description": "Planes (engines by squadron type), AA fire and flak bursts, bomb/torpedo/rocket release, main battery fire by calibre class and barrel count, shell impacts on water, armour and land.",
+ "banks": [
+  "Init",
+  "logic_plane_all",
+  "content_plane_all",
+  "logic_weapons_aac0",
+  "content_weapons_aac0",
+  "logic_weapons_main",
+  "content_weapons_main",
+  "logic_damage_hits_explosions",
+  "content_damage_hits_explosions"
+ ],
+ "cues": [
+  {
+   "key": "plane_engine/fighter",
+   "event": "Play_Engine_Plane_FIGHTER",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "Plane_Movement": "FLYING"
+   },
+   "loop": true,
+   "note": "another player's squadron in flight; the layers are the engine loops"
+  },
+  {
+   "key": "plane_engine/fighter_dive",
+   "event": "Play_Engine_Plane_FIGHTER",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "Plane_Movement": "DIVE"
+   },
+   "loop": true,
+   "note": "the same squadron in its attack run"
+  },
+  {
+   "key": "plane_engine/bomber",
+   "event": "Play_Engine_Plane_BOMBER",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "Plane_Movement": "FLYING"
+   },
+   "loop": true,
+   "note": "another player's squadron in flight; the layers are the engine loops"
+  },
+  {
+   "key": "plane_engine/bomber_dive",
+   "event": "Play_Engine_Plane_BOMBER",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "Plane_Movement": "DIVE"
+   },
+   "loop": true,
+   "note": "the same squadron in its attack run"
+  },
+  {
+   "key": "plane_engine/torpedo",
+   "event": "Play_Engine_Plane_TORPEDO",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "Plane_Movement": "FLYING"
+   },
+   "loop": true,
+   "note": "another player's squadron in flight; the layers are the engine loops"
+  },
+  {
+   "key": "plane_engine/torpedo_dive",
+   "event": "Play_Engine_Plane_TORPEDO",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "Plane_Movement": "DIVE"
+   },
+   "loop": true,
+   "note": "the same squadron in its attack run"
+  },
+  {
+   "key": "plane_engine/skipbomber",
+   "event": "Play_Engine_Plane_SKIPBOMBER",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "Plane_Movement": "FLYING"
+   },
+   "loop": true,
+   "note": "another player's squadron in flight; the layers are the engine loops"
+  },
+  {
+   "key": "plane_engine/skipbomber_dive",
+   "event": "Play_Engine_Plane_SKIPBOMBER",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "Plane_Movement": "DIVE"
+   },
+   "loop": true,
+   "note": "the same squadron in its attack run"
+  },
+  {
+   "key": "plane_engine/scout",
+   "event": "Play_Engine_Plane_SCOUT",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "Plane_Movement": "FLYING"
+   },
+   "loop": true,
+   "note": "another player's squadron in flight; the layers are the engine loops"
+  },
+  {
+   "key": "drop/bomb_release",
+   "event": "Play_Plane_Shot_BOMBER",
+   "switches": {
+    "IsPlayer": "FALSE"
+   },
+   "note": "bombs leave the racks"
+  },
+  {
+   "key": "drop/torpedo_drop",
+   "event": "Play_Plane_Shot_TORPEDO",
+   "switches": {
+    "IsPlayer": "FALSE"
+   },
+   "note": "aerial torpedoes released"
+  },
+  {
+   "key": "drop/skip_bomb_release",
+   "event": "Play_Plane_Shot_SKIPBOMBER",
+   "switches": {
+    "IsPlayer": "FALSE"
+   },
+   "note": "skip bombs released"
+  },
+  {
+   "key": "drop/rocket_release",
+   "event": "Play_Plane_Shot_FIGHTER",
+   "switches": {
+    "IsPlayer": "FALSE"
+   },
+   "note": "rockets fired (the game's attack aircraft)"
+  },
+  {
+   "key": "aa/fire_loop",
+   "event": "Play_Ship_Weapon_AirDefense_Aura_Medium_ROCKET",
+   "switches": {
+    "IsPlayer": "FALSE"
+   },
+   "loop": true,
+   "note": "a ship's AA firing (one cue for every aura range); stop with aa/fire_tail"
+  },
+  {
+   "key": "aa/fire_tail",
+   "event": "Stop_Ship_Weapon_AirDefense_Aura_Medium_ROCKET",
+   "switches": {
+    "IsPlayer": "FALSE"
+   },
+   "note": "the AA burst's tail when it stops"
+  },
+  {
+   "key": "aa/fire_loop_own",
+   "event": "Play_Ship_Weapon_AirDefense_Aura_Medium_ROCKET",
+   "switches": {
+    "IsPlayer": "TRUE"
+   },
+   "loop": true,
+   "note": "the player's own ship's AA"
+  },
+  {
+   "key": "aa/fire_tail_own",
+   "event": "Stop_Ship_Weapon_AirDefense_Aura_Medium_ROCKET",
+   "switches": {
+    "IsPlayer": "TRUE"
+   },
+   "note": "the player's own ship's AA tail"
+  },
+  {
+   "key": "flak/burst",
+   "event": "Play_Explosion_Air",
+   "note": "a flak shell bursting in the air"
+  },
+  {
+   "key": "main_gun/XS_1",
+   "event": "Play_Ship_Weapon_MG_XS_1_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XS, 1 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XS_1_own",
+   "event": "Play_Ship_Weapon_MG_XS_1_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XS, 1 barrel(s)"
+  },
+  {
+   "key": "main_gun/XS_2",
+   "event": "Play_Ship_Weapon_MG_XS_2_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XS, 2 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XS_2_own",
+   "event": "Play_Ship_Weapon_MG_XS_2_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XS, 2 barrel(s)"
+  },
+  {
+   "key": "main_gun/XS_3",
+   "event": "Play_Ship_Weapon_MG_XS_3_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XS, 3 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XS_3_own",
+   "event": "Play_Ship_Weapon_MG_XS_3_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XS, 3 barrel(s)"
+  },
+  {
+   "key": "main_gun/XS_4",
+   "event": "Play_Ship_Weapon_MG_XS_4_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XS, 4 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XS_4_own",
+   "event": "Play_Ship_Weapon_MG_XS_4_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XS, 4 barrel(s)"
+  },
+  {
+   "key": "main_gun/S_1",
+   "event": "Play_Ship_Weapon_MG_S_1_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class S, 1 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/S_1_own",
+   "event": "Play_Ship_Weapon_MG_S_1_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class S, 1 barrel(s)"
+  },
+  {
+   "key": "main_gun/S_2",
+   "event": "Play_Ship_Weapon_MG_S_2_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class S, 2 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/S_2_own",
+   "event": "Play_Ship_Weapon_MG_S_2_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class S, 2 barrel(s)"
+  },
+  {
+   "key": "main_gun/S_3",
+   "event": "Play_Ship_Weapon_MG_S_3_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class S, 3 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/S_3_own",
+   "event": "Play_Ship_Weapon_MG_S_3_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class S, 3 barrel(s)"
+  },
+  {
+   "key": "main_gun/S_4",
+   "event": "Play_Ship_Weapon_MG_S_4_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class S, 4 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/S_4_own",
+   "event": "Play_Ship_Weapon_MG_S_4_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class S, 4 barrel(s)"
+  },
+  {
+   "key": "main_gun/M_1",
+   "event": "Play_Ship_Weapon_MG_M_1_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class M, 1 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/M_1_own",
+   "event": "Play_Ship_Weapon_MG_M_1_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class M, 1 barrel(s)"
+  },
+  {
+   "key": "main_gun/M_2",
+   "event": "Play_Ship_Weapon_MG_M_2_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class M, 2 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/M_2_own",
+   "event": "Play_Ship_Weapon_MG_M_2_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class M, 2 barrel(s)"
+  },
+  {
+   "key": "main_gun/M_3",
+   "event": "Play_Ship_Weapon_MG_M_3_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class M, 3 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/M_3_own",
+   "event": "Play_Ship_Weapon_MG_M_3_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class M, 3 barrel(s)"
+  },
+  {
+   "key": "main_gun/M_4",
+   "event": "Play_Ship_Weapon_MG_M_4_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class M, 4 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/M_4_own",
+   "event": "Play_Ship_Weapon_MG_M_4_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class M, 4 barrel(s)"
+  },
+  {
+   "key": "main_gun/L_1",
+   "event": "Play_Ship_Weapon_MG_L_1_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class L, 1 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/L_1_own",
+   "event": "Play_Ship_Weapon_MG_L_1_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class L, 1 barrel(s)"
+  },
+  {
+   "key": "main_gun/L_2",
+   "event": "Play_Ship_Weapon_MG_L_2_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class L, 2 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/L_2_own",
+   "event": "Play_Ship_Weapon_MG_L_2_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class L, 2 barrel(s)"
+  },
+  {
+   "key": "main_gun/L_3",
+   "event": "Play_Ship_Weapon_MG_L_3_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class L, 3 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/L_3_own",
+   "event": "Play_Ship_Weapon_MG_L_3_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class L, 3 barrel(s)"
+  },
+  {
+   "key": "main_gun/L_4",
+   "event": "Play_Ship_Weapon_MG_L_4_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class L, 4 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/L_4_own",
+   "event": "Play_Ship_Weapon_MG_L_4_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class L, 4 barrel(s)"
+  },
+  {
+   "key": "main_gun/XL_2",
+   "event": "Play_Ship_Weapon_MG_XL_2_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XL, 2 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XL_2_own",
+   "event": "Play_Ship_Weapon_MG_XL_2_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XL, 2 barrel(s)"
+  },
+  {
+   "key": "main_gun/XL_3",
+   "event": "Play_Ship_Weapon_MG_XL_3_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XL, 3 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XL_3_own",
+   "event": "Play_Ship_Weapon_MG_XL_3_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XL, 3 barrel(s)"
+  },
+  {
+   "key": "main_gun/XL_4",
+   "event": "Play_Ship_Weapon_MG_XL_4_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XL, 4 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XL_4_own",
+   "event": "Play_Ship_Weapon_MG_XL_4_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XL, 4 barrel(s)"
+  },
+  {
+   "key": "main_gun/XXL_1",
+   "event": "Play_Ship_Weapon_MG_XXL_1_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XXL, 1 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XXL_1_own",
+   "event": "Play_Ship_Weapon_MG_XXL_1_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XXL, 1 barrel(s)"
+  },
+  {
+   "key": "main_gun/XXL_2",
+   "event": "Play_Ship_Weapon_MG_XXL_2_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XXL, 2 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XXL_2_own",
+   "event": "Play_Ship_Weapon_MG_XXL_2_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XXL, 2 barrel(s)"
+  },
+  {
+   "key": "main_gun/XXL_3",
+   "event": "Play_Ship_Weapon_MG_XXL_3_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XXL, 3 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XXL_3_own",
+   "event": "Play_Ship_Weapon_MG_XXL_3_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XXL, 3 barrel(s)"
+  },
+  {
+   "key": "main_gun/XXL_4",
+   "event": "Play_Ship_Weapon_MG_XXL_4_Shot",
+   "switches": {
+    "IsPlayer": "FALSE",
+    "ModState": "Off"
+   },
+   "note": "another ship's main battery salvo, calibre class XXL, 4 barrel(s) per turret"
+  },
+  {
+   "key": "main_gun/XXL_4_own",
+   "event": "Play_Ship_Weapon_MG_XXL_4_Shot",
+   "switches": {
+    "IsPlayer": "TRUE",
+    "ModState": "Off"
+   },
+   "note": "the player's own main battery, calibre class XXL, 4 barrel(s)"
+  },
+  {
+   "key": "shell_hit/water_ap",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_WATER",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_AP",
+    "IsPlayer": "FALSE"
+   },
+   "note": "a shell splash"
+  },
+  {
+   "key": "shell_hit/terrain_ap",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_TERRAIN",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_AP",
+    "IsPlayer": "FALSE"
+   },
+   "note": "a shell on land"
+  },
+  {
+   "key": "shell_hit/ship_ap_pen",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_AP",
+    "IsPlayer": "FALSE",
+    "Damage_Hits": "Damage_Hits_PENETRATION"
+   },
+   "note": "a shell on a ship's armour (PENETRATION)"
+  },
+  {
+   "key": "shell_hit/ship_ap_pen_own",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_AP",
+    "IsPlayer": "TRUE",
+    "Damage_Hits": "Damage_Hits_PENETRATION"
+   },
+   "note": "a shell on the player's ship (PENETRATION)"
+  },
+  {
+   "key": "shell_hit/ship_ap_nonpen",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_AP",
+    "IsPlayer": "FALSE",
+    "Damage_Hits": "Damage_Hits_NonPenetration"
+   },
+   "note": "a shell on a ship's armour (NonPenetration)"
+  },
+  {
+   "key": "shell_hit/ship_ap_nonpen_own",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_AP",
+    "IsPlayer": "TRUE",
+    "Damage_Hits": "Damage_Hits_NonPenetration"
+   },
+   "note": "a shell on the player's ship (NonPenetration)"
+  },
+  {
+   "key": "shell_hit/ship_ap_ricochet",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_AP",
+    "IsPlayer": "FALSE",
+    "Damage_Hits": "Damage_Hits_RICOCHET"
+   },
+   "note": "a shell on a ship's armour (RICOCHET)"
+  },
+  {
+   "key": "shell_hit/ship_ap_ricochet_own",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_AP",
+    "IsPlayer": "TRUE",
+    "Damage_Hits": "Damage_Hits_RICOCHET"
+   },
+   "note": "a shell on the player's ship (RICOCHET)"
+  },
+  {
+   "key": "shell_hit/ship_ap_underwater",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_AP",
+    "IsPlayer": "FALSE",
+    "Damage_Hits": "Damage_Hits_UNDERWATER"
+   },
+   "note": "a shell on a ship's armour (UNDERWATER)"
+  },
+  {
+   "key": "shell_hit/ship_ap_underwater_own",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_AP",
+    "IsPlayer": "TRUE",
+    "Damage_Hits": "Damage_Hits_UNDERWATER"
+   },
+   "note": "a shell on the player's ship (UNDERWATER)"
+  },
+  {
+   "key": "shell_hit/water_he",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_WATER",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_HE",
+    "IsPlayer": "FALSE"
+   },
+   "note": "a shell splash"
+  },
+  {
+   "key": "shell_hit/terrain_he",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_TERRAIN",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_HE",
+    "IsPlayer": "FALSE"
+   },
+   "note": "a shell on land"
+  },
+  {
+   "key": "shell_hit/ship_he_pen",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_HE",
+    "IsPlayer": "FALSE",
+    "Damage_Hits": "Damage_Hits_PENETRATION"
+   },
+   "note": "a shell on a ship's armour (PENETRATION)"
+  },
+  {
+   "key": "shell_hit/ship_he_pen_own",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_HE",
+    "IsPlayer": "TRUE",
+    "Damage_Hits": "Damage_Hits_PENETRATION"
+   },
+   "note": "a shell on the player's ship (PENETRATION)"
+  },
+  {
+   "key": "shell_hit/ship_he_nonpen",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_HE",
+    "IsPlayer": "FALSE",
+    "Damage_Hits": "Damage_Hits_NonPenetration"
+   },
+   "note": "a shell on a ship's armour (NonPenetration)"
+  },
+  {
+   "key": "shell_hit/ship_he_nonpen_own",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_HE",
+    "IsPlayer": "TRUE",
+    "Damage_Hits": "Damage_Hits_NonPenetration"
+   },
+   "note": "a shell on the player's ship (NonPenetration)"
+  },
+  {
+   "key": "shell_hit/ship_he_ricochet",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_HE",
+    "IsPlayer": "FALSE",
+    "Damage_Hits": "Damage_Hits_RICOCHET"
+   },
+   "note": "a shell on a ship's armour (RICOCHET)"
+  },
+  {
+   "key": "shell_hit/ship_he_ricochet_own",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_HE",
+    "IsPlayer": "TRUE",
+    "Damage_Hits": "Damage_Hits_RICOCHET"
+   },
+   "note": "a shell on the player's ship (RICOCHET)"
+  },
+  {
+   "key": "shell_hit/ship_he_underwater",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_HE",
+    "IsPlayer": "FALSE",
+    "Damage_Hits": "Damage_Hits_UNDERWATER"
+   },
+   "note": "a shell on a ship's armour (UNDERWATER)"
+  },
+  {
+   "key": "shell_hit/ship_he_underwater_own",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_HE",
+    "IsPlayer": "TRUE",
+    "Damage_Hits": "Damage_Hits_UNDERWATER"
+   },
+   "note": "a shell on the player's ship (UNDERWATER)"
+  },
+  {
+   "key": "shell_hit/water_bomb",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_WATER",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_BOMB",
+    "IsPlayer": "FALSE"
+   },
+   "note": "a bomb in the water"
+  },
+  {
+   "key": "shell_hit/ship_bomb",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_BOMB",
+    "IsPlayer": "FALSE"
+   },
+   "note": "a bomb on a ship"
+  },
+  {
+   "key": "shell_hit/water_torpedo",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_WATER",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_TORPEDO",
+    "IsPlayer": "FALSE"
+   },
+   "note": "a torpedo ending in the water"
+  },
+  {
+   "key": "shell_hit/ship_torpedo",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_TORPEDO",
+    "IsPlayer": "FALSE"
+   },
+   "note": "a torpedo on a ship"
+  },
+  {
+   "key": "shell_hit/ship_rocket",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_SHIP",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_ROCKET",
+    "IsPlayer": "FALSE"
+   },
+   "note": "a rocket on a ship"
+  },
+  {
+   "key": "shell_hit/water_rocket",
+   "event": "Play_Shell_Hits",
+   "switches": {
+    "Weapon_Shell_Collision_Type": "Weapon_Shell_Collision_Type_WATER",
+    "Weapon_Shell_Ammo_Type": "Weapon_Shell_Ammo_Type_ROCKET",
+    "IsPlayer": "FALSE"
+   },
+   "note": "a rocket in the water"
+  }
+ ]
+}

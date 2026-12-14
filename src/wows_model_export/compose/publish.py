@@ -24,6 +24,9 @@ What it copies (per domain):
                     JSON, material mappings) + DDS, copied to
                     ``aircraft/``. OPT-IN only (not in the default domain
                     fan-out): request ``domains=("aircraft", ...)``.
+* ``audio``       — ``libraries/audio/<set>/`` (``manifest.json`` +
+                    ``clips/*.wav``, built by ``wows-build-audio-library``)
+                    copied to ``audio/``. OPT-IN only, like ``aircraft``.
 * ``decals``      — the dynamic-decal library ``libraries/decals/``
                     (WG ``dyndecals/`` mirror: ``*_{d,p,e}.{dds,dd?}``
                     textures + the ``manifest.json`` prototype table)
@@ -108,6 +111,7 @@ _DOMAIN_STEPS: dict[str, str] = {
     "library":     "copy_library",
     "projectiles": "copy_projectiles",
     "aircraft":    "copy_aircraft",
+    "audio":       "copy_audio",
     "decals":      "copy_decals",
     "environment": "copy_environment",
     "maps":        "copy_maps",
@@ -642,6 +646,26 @@ def publish(
     else:
         runner.emit("copy_aircraft", "skipped", detail="domain not requested")
 
+    # ── Step: copy_audio ──────────────────────────────────────────────
+    audio_counts = PublishCounts()
+    if "audio" in domain_set:
+        with runner.step("copy_audio") as ctx:
+            audio_counts = _publish_tree(
+                workspace / "libraries" / "audio",
+                target_dir / "audio",
+                force=force,
+                allow_json=True,
+                allow_glb=False,
+                allow_dds=False,
+                extra_extensions=(".wav",),
+            )
+            ctx.annotate(
+                f"copied={audio_counts.copied} skipped={audio_counts.skipped}",
+                data={"copied": audio_counts.copied, "skipped": audio_counts.skipped},
+            )
+    else:
+        runner.emit("copy_audio", "skipped", detail="domain not requested")
+
     # ── Step: copy_shared_textures ────────────────────────────────────
     # Ship / library / projectile texture paths that start with
     # `libraries/` name the shared store, so it publishes with them.
@@ -821,6 +845,7 @@ def publish(
         library=library_counts,
         projectiles=projectiles_counts,
         aircraft=aircraft_counts,
+        audio=audio_counts,
         decals=decals_counts,
         environment=environment_counts,
         maps=maps_counts,

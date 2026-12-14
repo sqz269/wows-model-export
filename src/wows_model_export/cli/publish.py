@@ -62,7 +62,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default="ships,library,projectiles,decals",
         help="Comma-separated list of domains to publish (default: "
              "ships,library,projectiles,decals; also available: "
-             "aircraft, environment, maps, shared_textures). The shared "
+             "aircraft, audio, environment, maps, shared_textures). The shared "
              "texture store publishes with ships, library, projectiles or "
              "aircraft.",
     )
@@ -94,8 +94,8 @@ def _build_parser() -> argparse.ArgumentParser:
 def _summarize(result: PublishResult) -> str:
     bits = [f"published -> {result.target_dir}"]
     for name in (
-        "ships", "library", "projectiles", "aircraft", "decals", "environment",
-        "maps", "shared_textures",
+        "ships", "library", "projectiles", "aircraft", "audio", "decals",
+        "environment", "maps", "shared_textures",
     ):
         counts = getattr(result, name)
         bits.append(
