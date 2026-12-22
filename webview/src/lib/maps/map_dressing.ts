@@ -101,6 +101,8 @@ export interface MapDressingLayer {
   replaces?: string[];
   /** Linear RGB multiplier of the base colour of every asset in the layer. */
   tint?: number[];
+  /** Factor on the assets' LOD distances in this layer (default 1). */
+  lod_scale?: number;
   /** Id of a `replace` layer whose models these instances stand on; while
    *  it is hidden the records move by `instances.ground_dy_file`. */
   stands_on?: string;
@@ -405,6 +407,7 @@ export class MapDressingRenderer {
           }
           const unit = a.unit_scale ?? 1;
           const tint = tintOf(a.tint, layer.tint);
+          const lodScale = Number(layer.lod_scale) > 0 ? Number(layer.lod_scale) : 1;
           const positions = new Float32Array(grp.count * 3);
           const matrices = new Float32Array(grp.count * 16);
           const inst = new THREE.Matrix4();
@@ -429,7 +432,7 @@ export class MapDressingRenderer {
             const node =
               l && typeof l.node === 'string' ? scene.getObjectByName(l.node) : undefined;
             const max = Number(l?.max_distance);
-            if (node && Number.isFinite(max)) levelRoots.push({ root: node, max: max * unit });
+            if (node && Number.isFinite(max)) levelRoots.push({ root: node, max: max * unit * lodScale });
           }
           if (levelRoots.length === 0) levelRoots.push({ root: scene, max: Infinity });
           // Ground offsets (scene units) that shiftGround() applies while the
