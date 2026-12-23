@@ -836,10 +836,17 @@ export function buildParticleMaterial(opts: ParticleMaterialOptions = {}): THREE
         vec2 anchorOff = uAnchorShift * (vec2(1.0) - 2.0 * uUvFlip)
           * vec2(anchorHalfH * spriteAspectX, anchorHalfH);
         if (uUseSpriteRotation > 0.5 && uUseFixedOrientation < 0.5) {
-          // Same angle and sense as the FS: texture-right = R cos - U sin,
-          // texture-up = R sin + U cos in the branch's (right, up) frame.
-          float aAng = rotationPhase
-            + ((uVelocityOriented > 0.5 && uVelocityAxial < 0.5) ? vVelocityAngle : 0.0);
+          // buildQuad has ONE turn law for its three modes: with the quad's
+          // axes (R, U) at angle 0, texture-right = R cos + U sin and
+          // texture-up = U cos - R sin. For camera-facing and axial cards R
+          // is the screen's right, so a positive angle turns the sprite
+          // counter-clockwise on screen. The CPU writes the angle unnegated.
+          // (Build 13699633, VA 0x1408249f0, run in an emulator, 2026-12-23;
+          // vs. the clockwise turn drawn here before.) The FS turns the other
+          // way round, right = R cos - U sin, so the angle is negated: here,
+          // for the sampled UVs and for the lighting frame.
+          float aAng = -(rotationPhase
+            + ((uVelocityOriented > 0.5 && uVelocityAxial < 0.5) ? vVelocityAngle : 0.0));
           float aS = sin(aAng);
           float aC = cos(aAng);
           anchorOff = vec2(anchorOff.x * aC + anchorOff.y * aS, -anchorOff.x * aS + anchorOff.y * aC);
@@ -853,9 +860,12 @@ export function buildParticleMaterial(opts: ParticleMaterialOptions = {}): THREE
           // capitano/text_cloud — the shipped case, math identical here).
           // eo=(0,0,1) local: a muzzle beam running along the barrel
           // (Laser_Charge_Shot_H2020 RAY). Native-exact (fx_Sprite_buildQuad
-          // mode 1, byte-proven 2026-07-02): up = orientVec, right =
-          // normalize(cross(orientVec, camEye - particlePos)), evaluated per
-          // draw with the live eye — same as the per-frame tracking here.
+          // mode 1): up = orientVec, right =
+          // normalize(cross(camEye - particlePos, orientVec)), evaluated per
+          // draw with the live eye. That is the screen's right in the game's
+          // left-handed world; this world is right-handed, so the same side
+          // is cross(axis, toCam) here. A left-handed consumer must not copy
+          // the operand order below: it would draw the card mirrored.
           // velocityOriented+billboard: the axis is the VELOCITY direction
           // (orientAxisW above) — splash columns/sparks align to their motion.
           vec3 axisW = orientAxisW;
@@ -1077,8 +1087,10 @@ export function buildParticleMaterial(opts: ParticleMaterialOptions = {}): THREE
             // spawn-baked heading (see the VS). Velocity-axial and fixed
             // cards align to velocity in the VS, so the UV term would
             // double-apply.
-            float spriteAngle = vRotationPhase
-              + ((uVelocityOriented > 0.5 && uVelocityAxial < 0.5) ? vVelocityAngle : 0.0);
+            // Negated: positive angles turn counter-clockwise on screen (see
+            // the anchor in the VS, which must keep the same angle).
+            float spriteAngle = -(vRotationPhase
+              + ((uVelocityOriented > 0.5 && uVelocityAxial < 0.5) ? vVelocityAngle : 0.0));
             float s = sin(spriteAngle);
             float c = cos(spriteAngle);
             spriteGeom = pivotGeom + vec2(c * rel.x + s * rel.y, -s * rel.x + c * rel.y);
@@ -1325,8 +1337,8 @@ export function buildParticleMaterial(opts: ParticleMaterialOptions = {}): THREE
             // geometry already carries its spin, so do not apply it twice.
             bool lightingFsRotates = uUseSpriteRotation > 0.5 && uUseFixedOrientation < 0.5;
             if (lightingFsRotates) {
-              float angle = vRotationPhase
-                + ((uVelocityOriented > 0.5 && uVelocityAxial < 0.5) ? vVelocityAngle : 0.0);
+              float angle = -(vRotationPhase
+                + ((uVelocityOriented > 0.5 && uVelocityAxial < 0.5) ? vVelocityAngle : 0.0));
               vec3 oldRight = right;
               right = cos(angle) * right - sin(angle) * up;
               up = sin(angle) * oldRight + cos(angle) * up;
