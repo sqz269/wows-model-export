@@ -6,13 +6,20 @@ export, the armor and ammo steps and every other pass. This module re-runs only
 the named passes on the sidecar on disk, against the GameParams cache, and
 writes the sidecar back in its canonical form. No other section is rebuilt,
 so the sidecar changes only in the sections the passes own. No toolkit call is
-made, except by ``modules`` for a gun or torpedo module whose models differ
+made, except by ``air_ops`` for a folder whose placements file predates the
+launch nodes, and by ``modules`` for a gun or torpedo module whose models differ
 from the hull's placed ones (it reads their bones and, where the hull places
 nothing or a model that turns differently, the hull model's node tree, below).
 
 Passes (``PASSES``):
 
 * ``air_defense`` — the AA auras (:func:`.scaffold_ship.air_defense_pass`).
+* ``air_ops`` — the launchpad, deck spots, runs and catapults of the rendered
+  hull (:func:`.scaffold_ship.air_ops_pass`, scaffold pass 9). A placements
+  file written before the toolkit emitted ``air_ops_nodes`` is exported again
+  into a temporary directory and only the nodes are taken; when that export
+  places other mounts than the folder's, or fails, the pass is skipped and
+  the result says so. Owns ``air_ops``; no other file of the ship changes.
 * ``torpedoes`` — every ``ballistics.torpedoes`` entry's GameParams fields
   (:func:`.scaffold_ship.torpedo_profiles_pass`; added for ``flat_damage``,
   the flat term of a torpedo hit's damage). It owns the ``ballistics``
@@ -84,8 +91,10 @@ from ..resolve import sidecar
 from ..toolkit import vfs as _toolkit_vfs
 from ..toolkit.gameparams import ensure_dump as _ensure_gameparams_dump
 from .scaffold_ship import (
+    AirOpsNodesUnavailable,
     ModuleHardpointsUnreadable,
     air_defense_pass,
+    air_ops_pass,
     effects_pass,
     hull_mounts_pass,
     hull_names_pass,
@@ -101,6 +110,7 @@ from .scaffold_ship import (
 #: Pass name → (the sidecar sections it owns, ``fn(doc, ship_dict) -> doc``).
 PASSES: dict[str, tuple[tuple[str, ...], Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]]] = {
     "air_defense": (("air_defense",), air_defense_pass),
+    "air_ops": (("air_ops",), air_ops_pass),
     "torpedoes": (("ballistics",), torpedo_profiles_pass),
     "mounts": (sidecar.PLACEMENT_SECTIONS, mounts_refresh_pass),
     "hull_mounts": (("hulls",), hull_mounts_pass),
@@ -210,6 +220,13 @@ def refresh_sidecar(
         if name == "variants":
             # The ship folder's placements files, not GameParams.
             new = fn(new, ship_dict, ship_dir=path.parent)
+            continue
+        if name == "air_ops":
+            # The ship folder's placements file, or a fresh export of it with this refresh's config.
+            try:
+                new = fn(new, ship_dict, ship_dir=path.parent, config=config)
+            except AirOpsNodesUnavailable as e:
+                notes.append(f"air_ops skipped: {e}")
             continue
         if name == "modules":
             # The hull visuals of this refresh's config (its --build / --workspace). A module

@@ -67,7 +67,7 @@ from typing import Any
 from .. import build_deps as _build_deps
 from .. import shared_textures as _shared_textures
 from ..config import PipelineConfig
-from ..errors import StepError
+from ..errors import StepError, ToolkitError
 from ..read import gameparams as _gp_read
 from ..read import localization as _localization
 from ..resolve import camo as wg_camo
@@ -2695,6 +2695,126 @@ def air_defense_pass(doc: dict[str, Any], ship_dict: dict[str, Any]) -> dict[str
     return sidecar.absorb_air_defense(doc, block)
 
 
+class AirOpsNodesUnavailable(RuntimeError):
+    """A ship's launch nodes could not be read, or belong to other placements
+    than the sidecar's; the message says which."""
+
+
+#: How far a mount may stand from its twin in another export of the same hull
+#: (matrix elements; the translation is in metres).
+_SAME_PLACEMENT_TOL = 1e-3
+
+
+def _placement_differences(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
+    """What differs between two placements documents' mounts: hardpoint,
+    model, instance id or transform, by meaning (the toolkit's output order
+    is not stable). Empty when they place the same mounts."""
+    def index(doc: dict[str, Any]) -> dict[tuple[Any, ...], list[float]]:
+        return {
+            (sec, e.get("hp_name"), e.get("asset_id"), e.get("instance_id")):
+                [float(v) for v in (e.get("transform") or {}).get("matrix") or []]
+            for sec in sidecar.PLACEMENT_SECTIONS
+            for e in (doc.get(sec) or [])
+            if isinstance(e, dict)
+        }
+
+    ia, ib = index(a), index(b)
+    out = [f"only in one export: {k}" for k in sorted(set(ia) ^ set(ib), key=str)]
+    for k in sorted(set(ia) & set(ib), key=str):
+        ma, mb = ia[k], ib[k]
+        if len(ma) != len(mb) or any(
+            abs(x - y) > _SAME_PLACEMENT_TOL for x, y in zip(ma, mb, strict=False)
+        ):
+            out.append(f"moved: {k}")
+    return out
+
+
+def _export_air_ops_nodes(
+    placements: dict[str, Any], ship_dir: Path, *, config: PipelineConfig | None,
+) -> dict[str, Any] | None:
+    """The ``air_ops_nodes`` a fresh export of the folder's ship and hull
+    writes. Every file goes to a temporary directory; the folder is only read."""
+    import tempfile
+
+    ship = str((placements.get("ship") or {}).get("param_index") or "")
+    if not ship:
+        raise AirOpsNodesUnavailable("the placements file names no param_index")
+    hull = None
+    deps = ship_dir / "build_deps.json"
+    if deps.is_file():
+        try:
+            hull = (json.loads(deps.read_text(encoding="utf-8")).get("reexport") or {}).get("hull")
+        except (OSError, ValueError, AttributeError) as e:
+            raise AirOpsNodesUnavailable(f"build_deps.json unreadable ({e})") from e
+    with tempfile.TemporaryDirectory(prefix="air_ops_nodes_") as tmp:
+        out = Path(tmp) / "placements.json"
+        try:
+            _toolkit_export_ship(
+                ship, Path(tmp) / "discard.glb",
+                hull=hull or None,
+                accessories="exclude",
+                placements_json=out,
+                no_textures=True,
+                config=config,
+            )
+            fresh = json.loads(out.read_text(encoding="utf-8"))
+        except (ToolkitError, OSError, ValueError) as e:
+            raise AirOpsNodesUnavailable(f"placement export failed ({e})") from e
+    bound = str((fresh.get("ship") or {}).get("param_index") or "")
+    if bound != ship:
+        raise AirOpsNodesUnavailable(f"the export bound {bound or '(none)'}, not {ship}")
+    diffs = _placement_differences(placements, fresh)
+    if diffs:
+        raise AirOpsNodesUnavailable(
+            f"a fresh export places other mounts ({len(diffs)} differences, first: {diffs[0]}); "
+            "re-ingest the ship"
+        )
+    return fresh.get("air_ops_nodes")
+
+
+def air_ops_pass(
+    doc: dict[str, Any],
+    ship_dict: dict[str, Any],
+    *,
+    ship_dir: Path,
+    config: PipelineConfig | None = None,
+) -> dict[str, Any]:
+    """Write ``doc.air_ops`` as the scaffold's pass 9 does: the rendered
+    hull's ``airArmament`` joined to the export's launch nodes.
+
+    The nodes come from the ship folder's own placements file; one written
+    before the toolkit emitted ``air_ops_nodes`` is exported again into a
+    temporary directory (:func:`_export_air_ops_nodes`), and only the nodes
+    are taken, after checking that both exports place the same mounts. A ship
+    that launches no planes keeps its document. Raises
+    :class:`AirOpsNodesUnavailable` when the nodes cannot be had.
+    """
+    from ..resolve import air_ops as _air_ops
+
+    components = hull_components(doc, ship_dict, rendered_hull_name(doc))
+    air_armament = components.get("airArmament")
+    if _air_ops.launchpad_type(air_armament) is None:
+        return doc
+    ship_dir = Path(ship_dir)
+    path = ship_dir / sidecar.MODELS_SUBDIR / f"{ship_dir.name}_placements.json"
+    try:
+        placements = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise AirOpsNodesUnavailable(f"placements file unreadable ({e})") from e
+    nodes = placements.get("air_ops_nodes")
+    if not isinstance(nodes, dict):
+        nodes = _export_air_ops_nodes(placements, ship_dir, config=config)
+    problems: list[str] = []
+    block = _air_ops.collect_air_ops_block(
+        air_armament, nodes,
+        hull_component=components.get("__active_hull_id__"),
+        warnings=problems,
+    )
+    if problems:
+        raise AirOpsNodesUnavailable("; ".join(problems))
+    return sidecar.absorb_air_ops(doc, block)
+
+
 def modules_pass(
     doc: dict[str, Any],
     ship_dict: dict[str, Any],
@@ -2751,8 +2871,8 @@ def modules_pass(
         where = f"{hull_component} {hp_name} ({model_path})"
         try:
             if not resolver:
-                from .accessory_library import _load_manifest_paths
                 from ..toolkit import vfs as _vfs
+                from .accessory_library import _load_manifest_paths
 
                 manifest = Path(_vfs.default_manifest_path(config))
                 # An empty manifest still lets two mount models' bones be compared;
