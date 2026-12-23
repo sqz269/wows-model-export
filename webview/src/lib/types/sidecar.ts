@@ -549,7 +549,7 @@ export interface ParticleRenderer {
   explicitOrientation?: [number, number, number];
   /** Renderer +0x3c Vec2. Used when `rotationCenter` is `custom`. */
   customCenterOffset?: [number, number];
-  /** Renderer +0x44/+0x48 random spin-rate range/base, radians/sec in webview. */
+  /** Renderer +0x44/+0x48 spin-rate range (random per sprite) and ramp scale, in TURNS per second; see spinAngle. */
   spinRateRange?: number;
   spinRateBase?: number;
   /** Renderer +0x4c lighting scalar. WG field spelling is `Shineness`. */

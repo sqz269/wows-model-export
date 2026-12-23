@@ -50,6 +50,7 @@ import {
   coordinateStyleUsesDetachedFrame,
   finiteNumber,
   integrateRamp,
+  spinAngle,
   rampHasNonZeroValue,
   sampleColor,
   sampleGenAxis,
@@ -496,9 +497,9 @@ export class SystemRenderer {
   private framePhaseAttr: THREE.BufferAttribute;
   /** Integrated sprite yaw, in radians. Byte-proven native model
    *  (FUN_14071b7f0, RE 2026-06-21):
-   *    angle = (∫yawRateRamp·dt)·spinRateBase            // product: base SCALES the ramp
+   *    turns = (∫yawRateRamp·dt)·spinRateBase            // product: base SCALES the ramp
    *          + (spinSeed−0.5)·spinRateRange·age          // standalone random drift
-   *          + initialOrientation                        // fixed spawn offset
+   *    angle = fmod(turns, 2π)·2π + initialOrientation   // rates are turns/s, the start angle radians
    *  spinRateBase is a ramp COEFFICIENT (corpus default 1.0 = identity);
    *  spinRateRange is a SEPARATE per-particle constant rate, NOT a ramp
    *  scale. A flat ramp + spinRateRange 0 ⇒ no spin (e.g. BA_Logo). */
@@ -1888,7 +1889,6 @@ export class SystemRenderer {
       // fast (jittery) for low-ageScale outliers (e.g. Smoke_big_D_Day_Custom,
       // ageScale=0.005 -> 64fps becomes ~0.32/s). Producer-proven 2026-06-22; raw-dt
       // was the ~98.5% ageScale~=1 approximation.
-      const dAge = age - prevAge; // == dt * this.ageRate[i]
       if (this.frameRateRamp) {
         this.framePhase[i] += integrateRamp(this.frameRateRamp, prevAge, age);
       }
@@ -1903,11 +1903,13 @@ export class SystemRenderer {
       //     corpus authors this; it spins even with a flat ramp.
       // initialOrientation (set at spawn) is the fixed start offset. BA_Logo
       // (flat ramp + spinRateRange 0) ⇒ both terms 0 ⇒ static.
-      if (this.yawRateRamp && this.spinRateBase !== 0) {
-        this.rotationPhase[i] += integrateRamp(this.yawRateRamp, prevAge, age) * this.spinRateBase;
-      }
-      if (this.spinRateRange !== 0) {
-        this.rotationPhase[i] += (this.spinSeed[i] - 0.5) * this.spinRateRange * dAge;
+      // Rates are TURNS per second (spinAngle); the start angle is radians.
+      if ((this.yawRateRamp && this.spinRateBase !== 0) || this.spinRateRange !== 0) {
+        const rate = (this.spinSeed[i] - 0.5) * this.spinRateRange;
+        const base = this.spinRateBase;
+        this.rotationPhase[i] +=
+          spinAngle(integrateRamp(this.yawRateRamp, 0, age) * base + rate * age) -
+          spinAngle(integrateRamp(this.yawRateRamp, 0, prevAge) * base + rate * prevAge);
       }
       // Per-particle clocks for the parameterType axis (RE 2026-06-04): ramps
       // are sampled on their own clock in SECONDS (or m/s, or the u8 index) —

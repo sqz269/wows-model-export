@@ -137,6 +137,15 @@ export function integrateRamp(ramp: ParticleRamp | undefined, from: number, to: 
   return area;
 }
 
+/** The angle (radians) a sprite has turned after `turns`, the integral of its authored
+ *  spin rate. The native tick (build 13699633, 0x14086cb80) writes fmod(turns, 2π)·2π +
+ *  the start angle: authored rates are turns per second, the start angle radians (also
+ *  read off live particles). The wrap at 2π TURNS is the game's own: a sprite that spins
+ *  that long jumps by 102 degrees. */
+export function spinAngle(turns: number): number {
+  return (turns % (Math.PI * 2)) * (Math.PI * 2);
+}
+
 /** Sample a Color (RGBA) curve at parameter ``t ∈ [0, 1]``. Out → 4 floats. */
 export function sampleColor(color: ParticleColor | undefined, t: number, out: Float32Array): void {
   if (!color || !color.points || color.points.length === 0) {
