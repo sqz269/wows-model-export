@@ -5,6 +5,7 @@ Drives the fleet-wide accessory-library builder. Argv shape::
     wows-build-accessory-library
         [--library-root P]
         [--only A,B,C]
+        [--assets X,Y]
         [--rebuild]
         [common flags ...]
 """
@@ -49,6 +50,14 @@ def _build_parser() -> argparse.ArgumentParser:
              "from other ships are ignored. Default: every in-tree ship.",
     )
     ap.add_argument(
+        "--assets",
+        default=None,
+        help="Comma-separated list of asset ids to build; every other asset "
+             "keeps its files and its index entry, also when a game update "
+             "made it stale. With --rebuild it re-exports exactly these. "
+             "Default: every asset the walked ships place.",
+    )
+    ap.add_argument(
         "--rebuild",
         action="store_true",
         help="Regenerate every asset GLB + DDS from scratch.",
@@ -85,12 +94,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.only:
         only_ships = tuple(s.strip() for s in args.only.split(",") if s.strip())
 
+    only_assets: tuple[str, ...] | None = None
+    if args.assets is not None:
+        only_assets = tuple(a.strip() for a in args.assets.split(",") if a.strip())
+        if not only_assets:
+            print("config error: --assets names no asset", file=sys.stderr)
+            return EXIT_CONFIG_ERROR
+
     try:
         result = build_accessory_library(
             workspace=cfg.workspace,
             config=cfg,
             library_root=args.library_root,
             only_ships=only_ships,
+            only_assets=only_assets,
             rebuild=args.rebuild,
             on_event=printer,
         )

@@ -1230,6 +1230,7 @@ def build_accessory_library(
     config: PipelineConfig | None = None,
     library_root: Path | None = None,
     only_ships: tuple[str, ...] | None = None,
+    only_assets: tuple[str, ...] | None = None,
     rebuild: bool = False,
     on_event: OnEvent | None = None,
     cancel: threading.Event | None = None,
@@ -1252,6 +1253,12 @@ def build_accessory_library(
         only_ships           Restrict the sidecar scan to ships whose
                               directory name appears in this tuple.
                               None (default) scans all ships.
+        only_assets          Restrict the build to these asset ids: every
+                              other asset, stale ones included, keeps its
+                              files and its index entry. With ``rebuild``
+                              it re-exports exactly these assets. An id no
+                              scanned ship places fails the build. None
+                              (default) builds every asset found.
         rebuild              When True, re-export every asset's GLB
                               even if it already exists. Default skips
                               already-built assets.
@@ -1287,6 +1294,12 @@ def build_accessory_library(
     runner = StepRunner(on_event, cancel=cancel)
     warnings: list[str] = []
     attachment_stats: dict[str, AttachmentResolveStats] = {}
+    # A partial walk keeps the index entries of the assets it leaves alone.
+    partial = only_ships is not None or only_assets is not None
+    # The library-wide passes (the dead-variant audit, the attachments) see
+    # that a re-exported asset is newer by themselves; a forced run of them
+    # would rewrite the assets a build of named assets leaves alone.
+    rebuild_all = rebuild and only_assets is None
 
     # ── Step: discover_assets ─────────────────────────────────────────
     try:
@@ -1307,6 +1320,16 @@ def build_accessory_library(
                 fallback_placements_files=placements,
                 warnings=warnings,
             )
+            if only_assets is not None:
+                wanted = set(only_assets)
+                unknown = wanted - {k.asset_id for k in records}
+                if unknown:
+                    raise ValueError(
+                        "no scanned ship places " + ", ".join(sorted(unknown))
+                    )
+                records = {
+                    k: r for k, r in records.items() if k.asset_id in wanted
+                }
             n_sidecars = len(sidecars)
             n_placements = len(placements)
             st.annotate(
@@ -1464,7 +1487,7 @@ def build_accessory_library(
     try:
         with runner.step("write_index", "first pass") as st:
             index_path = _write_index(
-                records, lib_root, merge_prior=only_ships is not None)
+                records, lib_root, merge_prior=partial)
             st.annotate(f"wrote {index_path.name}")
     except StepError:
         raise
@@ -1479,7 +1502,7 @@ def build_accessory_library(
                 lib_root,
                 index_doc=idx_doc,
                 write_sidecar=True,
-                rebuild=rebuild,
+                rebuild=rebuild_all,
             )
             st.annotate(
                 f"{len(results)} assets classified",
@@ -1495,7 +1518,7 @@ def build_accessory_library(
         with runner.step("resolve_attachments") as st:
             try:
                 att_stats = attached_accessories_library.resolve_library(
-                    lib_root, quiet=True, config=cfg, rebuild=rebuild,
+                    lib_root, quiet=True, config=cfg, rebuild=rebuild_all,
                 )
             except Exception as e:
                 warnings.append(f"resolve_attachments first pass failed: {e}")
@@ -1508,6 +1531,14 @@ def build_accessory_library(
                 lib_root, records, manifest_path=manifest_path,
                 warnings=warnings,
             )
+            if only_assets is not None:
+                # The children the library already holds are not in the
+                # filtered records; they are not missing.
+                new_keys = [
+                    k for k in new_keys
+                    if not (output_dir_for(lib_root, k)
+                            / f"{k.asset_id}.glb").is_file()
+                ]
             if new_keys:
                 extra_records: dict[AssetKey, AssetRecord] = {}
                 for k in new_keys:
@@ -1531,7 +1562,7 @@ def build_accessory_library(
 
                 try:
                     att_stats2 = attached_accessories_library.resolve_library(
-                        lib_root, quiet=True, config=cfg, rebuild=rebuild,
+                        lib_root, quiet=True, config=cfg, rebuild=rebuild_all,
                     )
                     attachment_stats.update(att_stats2)
                 except Exception as e:
@@ -1588,7 +1619,7 @@ def build_accessory_library(
     try:
         with runner.step("write_index", "second pass") as st:
             index_path = _write_index(
-                records, lib_root, merge_prior=only_ships is not None)
+                records, lib_root, merge_prior=partial)
             st.annotate(f"wrote {index_path.name}")
     except StepError:
         raise
