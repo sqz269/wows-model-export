@@ -11,9 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from ..read.gameparams import get_exterior, get_ship
+from ..resolve import sidecar
 from ..resolve.exterior_effects import resolve_exterior_effects
 from ..resolve.exterior_unify import build_exterior_record, default_exterior_record
 from ..resolve.gameparams_autofill import resolve_components, resolve_variant_model_dir
+from ..toolkit import build as _build
 from .scaffold_ship import effects_by_hull_rows
 
 
@@ -73,7 +75,7 @@ def refresh_exterior_effects(sidecar_path: Path, vehicle_id: str) -> dict[str, A
     if native_model and native_model.lower() == str((doc.get("ship") or {}).get("wg_asset_id", "")).lower():
         doc = apply_loaded_exterior_effects(doc, get_exterior(native) or {}, native, hull_key, model_dir)
         rows = next(r for r in doc["exteriors"] if r["exterior_id"] == native)["effects"]["attachments"]
-        sidecar_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        sidecar.write(doc, sidecar_path, source_build=_build.build_read())
         return {"vehicle_id": vehicle_id, "hull_key": hull_key, "exteriors_refreshed": 1,
                 "loaded_exterior": native,
                 "unresolved_hull_attachments": sum(1 for r in rows
@@ -118,6 +120,6 @@ def refresh_exterior_effects(sidecar_path: Path, vehicle_id: str) -> dict[str, A
         for rec in records:
             if rec.get("exterior_id") == "default":
                 rec["is_native"] = False
-    sidecar_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    sidecar.write(doc, sidecar_path, source_build=_build.build_read())
     return {"vehicle_id": vehicle_id, "hull_key": hull_key,
             "exteriors_refreshed": refreshed, "unresolved_hull_attachments": unresolved}

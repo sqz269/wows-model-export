@@ -18,6 +18,7 @@ from ..read.gameparams import get_ship
 from ..resolve import death_presentation as _death
 from ..resolve import sidecar as _sidecar
 from ..resolve.gameparams_autofill import resolve_components
+from ..toolkit import build as _build
 from ..toolkit import gameparams as _tk_gameparams
 
 
@@ -36,7 +37,10 @@ def refresh_death_presentation(sidecar_path: Path, *, config: PipelineConfig | N
     block = _death.collect_death_block(hull, cache_root=_death.sequence_cache_root(cfg), config=cfg)
     if not block:
         return {"path": str(sidecar_path), "status": "no death data"}
-    _sidecar.write(_sidecar.absorb_death_presentation(doc, block), sidecar_path)
+    _sidecar.write(
+        _sidecar.absorb_death_presentation(doc, block), sidecar_path,
+        derived=("death",), source_build=_build.build_read(cfg),
+    )
     seq = [p["path"] for s in block.get("sequence", []) for p in s.get("particles", [])]
     return {
         "path": str(sidecar_path),

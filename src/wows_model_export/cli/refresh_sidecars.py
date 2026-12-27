@@ -4,10 +4,11 @@ Re-runs single GameParams passes over ship sidecars already in the workspace,
 without a toolkit call or a re-scaffold. Argv shape::
 
     wows-refresh-sidecars (<ship label> ... | --all)
-        [--pass NAME ...] [--dry-run] [common flags ...]
+        [--pass NAME ... | --stamp] [--dry-run] [common flags ...]
 
-``--pass`` defaults to ``air_defense``. ``--dry-run`` reports which sidecars
-would change and writes nothing.
+``--pass`` defaults to ``air_defense``. ``--stamp`` runs no pass and only brings
+the ``sections`` stamps up to date. ``--dry-run`` reports which sidecars would
+change and writes nothing.
 """
 
 from __future__ import annotations
@@ -42,6 +43,11 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=sorted(PASSES),
         help="Pass to re-run (repeatable). Default: air_defense.",
     )
+    ap.add_argument(
+        "--stamp",
+        action="store_true",
+        help="Run no pass: only bring the sections stamps of older sidecars up to date.",
+    )
     ap.add_argument("--dry-run", action="store_true", help="Report changes, write nothing.")
     add_common_args(ap)
     return ap
@@ -62,7 +68,10 @@ def main(argv: list[str] | None = None) -> int:
     if not labels:
         print("nothing to do: name ship labels or pass --all", file=sys.stderr)
         return EXIT_CONFIG_ERROR
-    passes = tuple(args.passes or ["air_defense"])
+    if args.stamp and args.passes:
+        print("config error: --stamp runs no pass; leave --pass out", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    passes = () if args.stamp else tuple(args.passes or ["air_defense"])
     failed = 0
     counts: dict[str, int] = {}
     for label in labels:

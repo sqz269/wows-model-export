@@ -16,6 +16,7 @@ from __future__ import annotations
 import io
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ from ._constants import (
     _TRANSFORM_ORDER,
     _VARIANTS_ORDER,
 )
+from ._sections import SECTIONS_KEY, stamp_sections
 
 # ---------------------------------------------------------------------------
 
@@ -250,14 +252,37 @@ def dumps(doc: dict[str, Any]) -> str:
     return text
 
 
-def write(doc: dict[str, Any], path: str | Path) -> Path:
-    """Write a sidecar to disk using canonical formatting.
+def write(
+    doc: dict[str, Any],
+    path: str | Path,
+    *,
+    derived: Iterable[str] = (),
+    source_build: int | None = None,
+) -> Path:
+    """Write a sidecar to disk using canonical formatting, its ``sections``
+    block stamped against the file it replaces (:mod:`._sections`).
+
+    ``derived`` names the sections this writer worked out in full, whether or
+    not their content changed, and those it found the ship not to have;
+    ``source_build`` is the game build it read. A section that changed is
+    stamped without being named.
 
     Writes atomically via a sibling ``.tmp`` rename. Binary mode keeps
     Windows from sneaking CRLF into the output.
     """
     path = Path(path)
-    text = dumps(doc)
+    before: dict[str, Any] | None = None
+    if path.is_file():
+        try:
+            before = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            before = None  # unreadable: every section is new
+        if not isinstance(before, dict):
+            before = None
+    # As the file will hold it (string keys, lists), so an unchanged section compares equal.
+    as_written = json.loads(json.dumps(doc, ensure_ascii=False))
+    stamps = stamp_sections(as_written, before, derived=derived, source_build=source_build)
+    text = dumps({**doc, SECTIONS_KEY: stamps})
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.parent.mkdir(parents=True, exist_ok=True)
     with open(tmp, "wb") as f:

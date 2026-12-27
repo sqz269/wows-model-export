@@ -9,6 +9,7 @@ Submodule layout (private; use the flat re-exports above):
 - ``_helpers``    -- pure normalisers + datetime util.
 - ``_makers``     -- ``make_*`` constructors.
 - ``_materials``  -- material / texture / skin discovery from GLB+DDS.
+- ``_sections``   -- section stamps: level, time and game build per section.
 - ``_io``         -- canonicalise + dumps + write + read + merge_preserving.
 - ``_absorb``     -- ``absorb_*`` passes + variant swap + attach_to.
 - ``_documents``  -- new_document + hull-GLB walkers + ship key helpers.
@@ -63,6 +64,14 @@ from ._materials import (
     texture_sets_from_dir,
     materials_from_glb,
     discover_skins_from_materials,
+)
+
+from ._sections import (
+    SECTION_LEVELS,
+    SECTIONS_KEY,
+    carry_stamps,
+    section_level,
+    stamp_sections,
 )
 
 from ._io import (
@@ -121,6 +130,11 @@ __all__ = [
     'VALID_STAGES',
     'DDS_MIP_SUFFIXES',
     'SidecarSchemaError',
+    'SECTION_LEVELS',
+    'SECTIONS_KEY',
+    'carry_stamps',
+    'section_level',
+    'stamp_sections',
     'normalise_hitbox_token',
     'normalise_asset_subcategory',
     'make_pipeline',

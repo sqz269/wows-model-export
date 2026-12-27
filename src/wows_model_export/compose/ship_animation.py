@@ -34,6 +34,7 @@ from .. import build_deps as _build_deps
 from .._glb import parse_glb
 from ..config import PipelineConfig
 from ..resolve import sidecar as _sidecar
+from ..toolkit import build as _build
 from . import model_animation
 
 #: The sidecar section this module owns.
@@ -244,8 +245,11 @@ def animate_ship(
         new[SECTION] = section
     else:
         new.pop(SECTION, None)
-    if new != doc:
-        _sidecar.write(new, sidecar_path)
+    stamped = SECTION in (doc.get(_sidecar.SECTIONS_KEY) or {})
+    if new != doc or not (stamped or totals["kept"]):
+        _sidecar.write(
+            new, sidecar_path, derived=() if totals["kept"] else (SECTION,), source_build=_build.build_read(cfg),
+        )
         totals["written"] = True
     return totals
 

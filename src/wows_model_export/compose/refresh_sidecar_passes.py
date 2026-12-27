@@ -31,6 +31,11 @@ Passes (``PASSES``):
   fields come from). A mesh-swap variant folder keeps its ``misc_filter`` (the
   variant swap's). Owns the placement sections; every field it does not write
   is kept.
+* ``mount_armor`` — ``armor.mount_armor`` and ``armor.barbettes`` from the
+  components of the mounts the export placed
+  (:func:`.scaffold_ship.mount_armor_pass`, scaffold pass 4; added so a
+  hardpoint's plates are those of the gun on it, 2026-12-27). Owns ``armor``
+  and changes only those two keys.
 * ``hull_mounts`` — the per-placement GameParams fields (``misc_filter``,
   arcs, reload, ``ammo_ids``, ...) on every ``hulls.<H>`` snapshot, from that
   hull's components (:func:`.scaffold_ship.hull_mounts_pass`). Owns ``hulls``.
@@ -77,6 +82,11 @@ Passes (``PASSES``):
   When such a record cannot be read (no VFS manifest, no visual of the hull
   in it, a toolkit failure) the pass is skipped, the old section kept, and
   the result says so. Owns ``modules``.
+
+Every write also brings the file's ``sections`` stamps up to date
+(:mod:`..resolve.sidecar._sections`): a section a pass changed carries the time
+and game build of the refresh, and the level its content now shows. No passes at
+all (``passes=()``, ``--stamp``) only does that, for a file older than the stamps.
 """
 from __future__ import annotations
 
@@ -88,6 +98,7 @@ from typing import Any
 from ..config import PipelineConfig
 from ..read import gameparams as _gp_read
 from ..resolve import sidecar
+from ..toolkit import build as _build
 from ..toolkit import vfs as _toolkit_vfs
 from ..toolkit.gameparams import ensure_dump as _ensure_gameparams_dump
 from .scaffold_ship import (
@@ -101,6 +112,7 @@ from .scaffold_ship import (
     hull_stats_pass,
     hull_wrecks_pass,
     modules_pass,
+    mount_armor_pass,
     mounts_refresh_pass,
     rendered_hull_pass,
     ship_class_pass,
@@ -113,6 +125,7 @@ PASSES: dict[str, tuple[tuple[str, ...], Callable[[dict[str, Any], dict[str, Any
     "air_ops": (("air_ops",), air_ops_pass),
     "torpedoes": (("ballistics",), torpedo_profiles_pass),
     "mounts": (sidecar.PLACEMENT_SECTIONS, mounts_refresh_pass),
+    "mount_armor": (("armor",), mount_armor_pass),
     "hull_mounts": (("hulls",), hull_mounts_pass),
     "hull_names": (("hulls",), hull_names_pass),
     "hull_stats": (("hulls",), hull_stats_pass),
@@ -126,6 +139,11 @@ PASSES: dict[str, tuple[tuple[str, ...], Callable[[dict[str, Any], dict[str, Any
 #: Passes that read no GameParams: a refresh of only these skips loading the
 #: GameParams cache and passes an empty ship dict.
 NO_GAMEPARAMS: frozenset[str] = frozenset({"hull_wrecks", "variants"})
+
+
+#: Passes that work their whole section out (each named like it), so a run also
+#: says when the ship has none.
+WHOLE_SECTION: frozenset[str] = frozenset({"air_defense", "air_ops", "modules"})
 
 
 def _class_override(ship_dir: Path) -> str | None:
@@ -177,8 +195,9 @@ def refresh_sidecar(
     The ship's GameParams entry is the sidecar's ``ship.wg_ship_full_id``
     (else ``ship.wg_ship_id``). A section whose content apart from its
     ``source`` stamp comes back equal keeps its old stamp, so a re-run that
-    changes nothing leaves the file as it was. Raises ``ValueError`` when a
-    pass would change a section it does not own.
+    changes nothing leaves the file as it was (but for the ``sections`` stamps
+    of a file that has none yet). Raises ``ValueError`` when a pass would
+    change a section it does not own.
     """
     unknown = [p for p in passes if p not in PASSES]
     if unknown:
@@ -201,6 +220,7 @@ def refresh_sidecar(
 
     new = doc
     owned: set[str] = set()
+    whole: set[str] = set()
     notes: list[str] = []
     for name in passes:
         sections, fn = PASSES[name]
@@ -225,6 +245,7 @@ def refresh_sidecar(
             # The ship folder's placements file, or a fresh export of it with this refresh's config.
             try:
                 new = fn(new, ship_dict, ship_dir=path.parent, config=config)
+                whole.add(name)
             except AirOpsNodesUnavailable as e:
                 notes.append(f"air_ops skipped: {e}")
             continue
@@ -233,10 +254,13 @@ def refresh_sidecar(
             # record whose transform cannot be read keeps the old section, and the result says so.
             try:
                 new = fn(new, ship_dict, config=config)
+                whole.add(name)
             except ModuleHardpointsUnreadable as e:
                 notes.append(f"modules skipped: {e}")
             continue
         new = fn(new, ship_dict)
+        if name in WHOLE_SECTION:
+            whole.add(name)
     detail = "; ".join(notes)
     # Keep the old stamp on a section that came back equal.
     for key in owned:
@@ -246,12 +270,16 @@ def refresh_sidecar(
     stray = [k for k in changed if k not in owned]
     if stray:
         raise ValueError(f"{label}: passes {list(passes)} changed sections they do not own: {stray}")
-    if not changed:
-        status = "skipped" if len(notes) == len(passes) else "unchanged"
+    stamps = doc.get(sidecar.SECTIONS_KEY) or {}
+    first = {s for s in whole if "written_at" not in (stamps.get(s) or {})}
+    build = _build.build_read(config)
+    if not changed and sidecar.stamp_sections(new, doc, derived=first, source_build=build) == stamps:
+        status = "skipped" if passes and len(notes) == len(passes) else "unchanged"
         return RefreshResult(label, path, ship_id, status, detail=detail)
+    changed = changed or [sidecar.SECTIONS_KEY]
     if dry_run:
         return RefreshResult(label, path, ship_id, "would-write", changed, detail=detail)
-    sidecar.write(new, path)
+    sidecar.write(new, path, derived=first, source_build=build)
     return RefreshResult(label, path, ship_id, "written", changed, detail=detail)
 
 

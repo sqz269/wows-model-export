@@ -136,6 +136,9 @@ VALID_STAGES: tuple[int, ...] = tuple(range(8))
 _TOP_LEVEL_ORDER: tuple[str, ...] = (
     "schema_version",
     "pipeline",
+    # Per section: what it holds, when it was written, from which game build
+    # (``_sections.py``; written by ``_io.write``).
+    "sections",
     "ship",
     "variants",
     # v3.2: per-hull-tier mount snapshots. Each ``ShipUpgradeInfo._Hull``

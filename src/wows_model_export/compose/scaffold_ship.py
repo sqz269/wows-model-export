@@ -77,6 +77,7 @@ from ..resolve import sidecar
 from ..resolve import synth_emission as _synth_emission
 from ..toolkit import ammo_json as _toolkit_ammo_json
 from ..toolkit import armor_json as _toolkit_armor_json
+from ..toolkit import build as _toolkit_build
 from ..toolkit import export_ship as _toolkit_export_ship
 from ..toolkit import ingest_ship_bundle as _toolkit_ingest_ship_bundle
 from ..toolkit import ingest_ship_supported as _toolkit_ingest_ship_supported
@@ -755,6 +756,12 @@ _PER_HULL_DIRNAME = "per_hull"
 #: replaces its section): the scaffold's merge with the existing sidecar must
 #: not union their hull- or module-keyed entries with the old ones.
 _AUTOFILL_REPLACED_SECTIONS = ("modules", "air_defense", "effects", "death")
+
+#: The sections the GameParams autofill passes work out, with those a ship may
+#: not have (``air_ops``, ``effects``, ...).
+_AUTOFILL_SECTIONS = (
+    "ship", "variants", "hulls", *sidecar.PLACEMENT_SECTIONS, "camera", "air_ops", *_AUTOFILL_REPLACED_SECTIONS,
+)
 
 
 def _warn(warnings: list[str] | None, msg: str) -> None:
@@ -1880,8 +1887,13 @@ def _absorb_gameparams_passes(
     gm3d_dir: Path | None = None,
     active_placements_json: Path | None = None,
     warnings: list[str] | None = None,
+    derived: set[str] | None = None,
 ) -> dict:
-    """Run the GameParams-driven autofill passes (schema v3.1)."""
+    """Run the GameParams-driven autofill passes (schema v3.1).
+
+    ``derived`` collects the sections the passes worked out, those they found
+    the ship not to have included; one whose pass failed stays out."""
+    derived = set() if derived is None else derived
     ship_id = gameparams_ship_id or (doc.get("ship") or {}).get("wg_ship_id")
     if not ship_id:
         return doc
@@ -1903,6 +1915,7 @@ def _absorb_gameparams_passes(
         return doc
 
     components = _gp_autofill.resolve_components(ship_dict, hull_choice="upgraded")
+    derived.update(_AUTOFILL_SECTIONS)
 
     # Pass 1: ship metadata + movement (maneuverability) stats from the
     # gameplay-active hull/engine (before any rendered-hull reassignment below).
@@ -1914,6 +1927,7 @@ def _absorb_gameparams_passes(
             hull_size_m=hull_size_m,
         )
     except Exception as e:
+        derived.difference_update(("ship",))
         _warn(warnings, f"gameparams ship-extras failed ({e})")
 
     # Pass 2: variants summary
@@ -1922,6 +1936,7 @@ def _absorb_gameparams_passes(
         if summary:
             doc = sidecar.absorb_gameparams_variants(doc, ship_dict, summary=summary)
     except Exception as e:
+        derived.difference_update(("variants",))
         _warn(warnings, f"gameparams variants failed ({e})")
 
     # Pass 2b: per-hull placement snapshots (schema v3.2)
@@ -1986,12 +2001,14 @@ def _absorb_gameparams_passes(
                     "variants": {**doc["variants"], "rendered_hull": shown_hull},
                 }
     except Exception as e:
+        derived.difference_update(("variants", "hulls"))
         _warn(warnings, f"per-hull mount index failed ({e})")
 
     # Pass 3: per-placement gameplay autofill
     try:
         doc = mounts_pass(doc, ship_dict, components=components)
     except Exception as e:
+        derived.difference_update(sidecar.PLACEMENT_SECTIONS)
         _warn(warnings, f"gameparams mount autofill failed ({e})")
 
     # Pass 3b: the same per-placement fields on every hulls.<H> snapshot,
@@ -2000,12 +2017,14 @@ def _absorb_gameparams_passes(
     try:
         doc = hull_mounts_pass(doc, ship_dict)
     except Exception as e:
+        derived.difference_update(("hulls",))
         _warn(warnings, f"gameparams per-hull mount autofill failed ({e})")
 
     # Pass 3c: each hull's in-game name (global.mo), for a consumer's hull picker.
     try:
         doc = hull_names_pass(doc, ship_dict, db=_hull_name_db(config))
     except Exception as e:
+        derived.difference_update(("hulls",))
         _warn(warnings, f"hull display names failed ({e})")
 
     # Pass 3d: the wreck model of every hull's mounts (dead_asset_id on every
@@ -2016,17 +2035,13 @@ def _absorb_gameparams_passes(
             doc, ship_dict, manifest_path=toolkit_vfs.default_manifest_path(config),
         )
     except Exception as e:
+        derived.difference_update(("hulls",))
         _warn(warnings, f"hull wreck models failed ({e})")
 
     # Pass 4: per-mount armor + barbettes
     try:
-        mount_armor = _gp_autofill.collect_mount_armor(components)
+        doc = mount_armor_pass(doc, ship_dict, components=components)
         hull = components.get("hull") or {}
-        barbettes = _gp_autofill.collect_barbettes(hull)
-        if mount_armor or barbettes:
-            doc = sidecar.absorb_gameparams_armor(
-                doc, mount_armor=mount_armor, barbettes=barbettes,
-            )
         if toolkit_armor_data and isinstance(toolkit_armor_data, dict):
             gp_armor = (hull.get("armor") if isinstance(hull, dict) else None) or {}
             # ``armor_diffs`` is the cross-validate report (not the
@@ -2068,6 +2083,7 @@ def _absorb_gameparams_passes(
         if isinstance(cameras, dict):
             doc = sidecar.absorb_gameparams_camera(doc, cameras)
     except Exception as e:
+        derived.difference_update(("camera",))
         _warn(warnings, f"gameparams camera failed ({e})")
 
     # Pass 7: particle effect attachments (schema v4 — record decode +
@@ -2131,6 +2147,7 @@ def _absorb_gameparams_passes(
                 doc, attachments=attachments, by_hull=by_hull,
             )
     except Exception as e:
+        derived.difference_update(("effects",))
         _warn(warnings, f"gameparams effects failed ({e})")
 
     # Pass 8: death presentation (the death sequence's particles, the sinking effects and
@@ -2145,6 +2162,7 @@ def _absorb_gameparams_passes(
         )
         doc = sidecar.absorb_death_presentation(doc, block)
     except Exception as e:
+        derived.difference_update(("death",))
         _warn(warnings, f"gameparams death presentation failed ({e})")
 
     # Pass 9: air operations (launchpad, deck spots, take-off and landing
@@ -2166,9 +2184,12 @@ def _absorb_gameparams_passes(
             warnings=air_warnings,
         )
         doc = sidecar.absorb_air_ops(doc, block)
+        if air_warnings and not block:
+            derived.discard("air_ops")  # the ship has air arms, their nodes could not be read
         for line in air_warnings:
             _warn(warnings, line)
     except Exception as e:
+        derived.difference_update(("air_ops",))
         _warn(warnings, f"gameparams air ops failed ({e})")
 
     # Pass 10: air defence (the AA auras: range band, ring, continuous
@@ -2177,6 +2198,7 @@ def _absorb_gameparams_passes(
     try:
         doc = air_defense_pass(doc, ship_dict)
     except Exception as e:
+        derived.difference_update(("air_defense",))
         _warn(warnings, f"gameparams air defense failed ({e})")
 
     # Pass 11: upgrade modules (every module with the numbers it changes on
@@ -2185,6 +2207,7 @@ def _absorb_gameparams_passes(
     try:
         doc = modules_pass(doc, ship_dict, db=_hull_name_db(config), config=config)
     except Exception as e:
+        derived.difference_update(("modules",))
         _warn(warnings, f"gameparams modules failed ({e})")
 
     return doc
@@ -2298,13 +2321,17 @@ def hull_weapon_effects(
 def effects_by_hull(doc: dict[str, Any], ship_dict: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     """Every ``hulls`` entry's weapon-bound effect rows (mount rows of guns and
     event weapons, then the munition rows of their ammo), each for the mounts
-    that hull places (:func:`hull_weapon_effects`). Empty when the sidecar
-    has fewer than two hulls: the top-level rows then cover the only hull."""
+    that hull places (:func:`hull_weapon_effects`). The rendered hull's are the
+    top level's: a consumer that shows it fires what the top level places, also
+    where that names another fitted torpedo than the snapshot. Empty when the
+    sidecar has fewer than two hulls: the top-level rows then cover the only
+    hull."""
     hulls = doc.get("hulls")
     if not isinstance(hulls, dict) or len(hulls) < 2:
         return {}
+    shown = rendered_hull_name(doc)
     return {
-        name: hull_weapon_effects(doc, ship_dict, name, entry)
+        name: hull_weapon_effects(doc, ship_dict, name, doc if name == shown else entry)
         for name, entry in hulls.items()
         if isinstance(entry, dict)
     }
@@ -2363,6 +2390,41 @@ def effects_pass(doc: dict[str, Any], ship_dict: dict[str, Any]) -> dict[str, An
     return new
 
 
+def _shown_components(
+    doc: dict[str, Any], ship_dict: dict[str, Any], components: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """The components of the hull whose mounts the export placed
+    (:func:`mounts_pass` says how ``components`` comes in)."""
+    shown = (doc.get("variants") or {}).get("rendered_hull")
+    if isinstance(shown, str) and shown in (doc.get("hulls") or {}):
+        return hull_components(doc, ship_dict, shown)
+    if components is not None:
+        return components
+    return hull_components(doc, ship_dict, rendered_hull_name(doc))
+
+
+def mount_armor_pass(
+    doc: dict[str, Any],
+    ship_dict: dict[str, Any],
+    *,
+    components: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Write ``armor.mount_armor`` and ``armor.barbettes`` (scaffold pass 4).
+
+    A hardpoint's armour is that of the mount placed there: a ship whose
+    modules put another gun on the same hardpoint (Mogami's 155 mm and 203 mm
+    turrets) gets the plates of the gun on screen, not of the upgraded
+    module's. The hull is the one :func:`mounts_pass` reads.
+    """
+    shown = _shown_components(doc, ship_dict, components)
+    placed = _gp_autofill.placed_components(ship_dict, shown, _placements(doc))
+    mount_armor = _gp_autofill.collect_mount_armor(placed)
+    barbettes = _gp_autofill.collect_barbettes(shown.get("hull") or {})
+    if not mount_armor and not barbettes:
+        return doc
+    return sidecar.absorb_gameparams_armor(doc, mount_armor=mount_armor, barbettes=barbettes)
+
+
 def mounts_pass(
     doc: dict[str, Any],
     ship_dict: dict[str, Any],
@@ -2385,12 +2447,7 @@ def mounts_pass(
     ``misc_filter``, arcs, reload, barrels, ``ammo_ids``, ``hit_location``, ...
     except the fields named in ``keep_fields``, which keep their values.
     """
-    mount_components = components
-    shown = (doc.get("variants") or {}).get("rendered_hull")
-    if isinstance(shown, str) and shown in (doc.get("hulls") or {}):
-        mount_components = hull_components(doc, ship_dict, shown)
-    elif mount_components is None:
-        mount_components = hull_components(doc, ship_dict, rendered_hull_name(doc))
+    mount_components = _shown_components(doc, ship_dict, components)
     autofill_by_hp: dict[str, dict] = {}
     for section in sidecar.PLACEMENT_SECTIONS:
         for entry in doc.get(section) or []:
@@ -3637,9 +3694,15 @@ def scaffold_ship(
         skip_materials_skins = False
         skip_geometry_hitbox = False
 
+    # The sections this run works out in full, for their stamps (sidecar.write).
+    derived_sections: set[str] = set()
+    if armor_data is not None and not skip_armor:
+        derived_sections.add("armor")
+
     # Ballistics absorb.
     if ballistics_json.is_file() and not skip_ammo:
         doc = sidecar.absorb_ballistics_json(doc, ballistics_json)
+        derived_sections.add("ballistics")
 
     # ── Step: geometry_hitbox ─────────────────────────────────────────
     if hull_glb.is_file() and not skip_geometry_hitbox:
@@ -3648,6 +3711,7 @@ def scaffold_ship(
             geom, hitbox = sidecar.geometry_and_hitbox_from_hull_glb(hull_glb)
             doc = sidecar.merge_preserving(doc, {"geometry": geom})
             doc["hitbox"] = hitbox
+            derived_sections.update(("geometry", "hitbox"))
         except Exception as e:
             timer.emit("geometry_hitbox", "failed")
             raise StepError(
@@ -3672,6 +3736,7 @@ def scaffold_ship(
                 gm3d_dir=gm3d_dir,
                 active_placements_json=placements_json,
                 warnings=warnings,
+                derived=derived_sections,
             )
         except Exception as e:
             timer.emit("gameparams_autofill", "failed")
@@ -3755,6 +3820,7 @@ def scaffold_ship(
                     doc = _stamp_hull_linked_skins(
                         doc, ship_id_for_perm, config=cfg, warnings=warnings,
                     )
+            derived_sections.update(("materials", "skins"))
         except Exception as e:
             timer.emit("materials_skins", "failed")
             raise StepError(
@@ -3778,6 +3844,9 @@ def scaffold_ship(
                 existing.pop("hitbox", None)
             if not skip_ammo:
                 existing.pop("ballistics", None)
+            if "armor" in derived_sections:
+                # A material the new export no longer has must not stay behind.
+                existing.pop("armor", None)
             if not skip_gameparams_autofill:
                 existing.pop("variants", None)
                 existing.pop("hulls", None)
@@ -4077,6 +4146,7 @@ def scaffold_ship(
                 if _rec.get("hull") is None:
                     _rec.pop("hull", None)
             doc = sidecar.merge_preserving(doc, {"exteriors": _ext_block})
+            derived_sections.add("exteriors")
             # Effect payloads are complete replacements, unlike additive
             # exterior geometry metadata. Do not retain removed attachments.
             _effects_by_ext = {r["exterior_id"]: r.get("effects") for r in _ext_block}
@@ -4140,7 +4210,7 @@ def scaffold_ship(
         # adoption, which can move copies of this folder they name to the
         # shared store; repoint those (no-op otherwise).
         _shared_textures.repair_refs(doc, gm3d_dir)
-        sidecar.write(doc, sidecar_path)
+        sidecar.write(doc, sidecar_path, derived=derived_sections, source_build=_toolkit_build.build_read(cfg))
     except Exception as e:
         timer.emit("emit_sidecar", "failed")
         raise StepError(

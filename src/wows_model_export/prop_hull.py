@@ -84,7 +84,8 @@ existing accessory-library asset (an invisible launcher, as WG's submarines
 carry) at a position in the hull's frame, written into the sidecar's
 ``torpedoes`` section and the placements doc in the ship sidecar's shape, so
 a consumer that builds a ship's tubes from its sidecar builds these. Every
-other mount section stays empty.
+other mount section stays empty. The sidecar's ``effects`` section then holds
+the particle rows of their ammo (its wake, launch and hit effects), as a ship's.
 
 ``ship.hull_size_m`` is the measured ``[length, beam, height]`` of the hull
 (``geometry.bounds``, to the centimetre): a prop hull has no GameParams
@@ -126,8 +127,11 @@ from .building_export import _model_materials, _write_json_atomic
 from .compose.build_tracking import write_export_deps_safely
 from .config import PipelineConfig
 from .resolve import sidecar as resolve_sidecar
+from .resolve.gameparams_autofill import collect_munition_effects
+from .toolkit import build as toolkit_build
 from .toolkit import ensure_manifest
 from .toolkit._subprocess import toolkit_capabilities
+from .toolkit.gameparams import ensure_dump as ensure_gameparams_dump
 from .toolkit.ship import batch_export_model
 
 SPEC_SCHEMA = "wows_prop_hulls/v1"
@@ -1072,6 +1076,13 @@ def _compose_sidecar(
     else:
         src_block.update({"glb": source["glb"], "inputs_sha1": source.get("inputs_sha1")})
     doc["torpedoes"] = torpedo_launchers(e)[0]
+    ammo = list(dict.fromkeys(a for t in doc["torpedoes"] for a in t["ammo_ids"]))
+    if ammo:
+        # The wake and the hit effects of its torpedoes, as a ship's sidecar names them.
+        ensure_gameparams_dump(config=cfg)
+        doc = resolve_sidecar.absorb_gameparams_effects(
+            doc, attachments=collect_munition_effects({}, ammo_ids=ammo),
+        )
     if e.get("movement"):
         doc["ship"]["movement"] = {k: float(v) for k, v in sorted(e["movement"].items())}
     doc["ship"]["hull_size_m"] = hull_size_from_bounds(bounds)
@@ -1247,7 +1258,9 @@ def build_prop_hull(
                 restructure = _write_hull_glb(e, source, models, cfg, on_event)
             doc = _compose_sidecar(e, source, glb, models, restructure, cfg, warnings.append,
                                    kept_pipeline=kept_pipeline)
-            resolve_sidecar.write(doc, existing)
+            resolve_sidecar.write(
+                doc, existing, derived=resolve_sidecar.SECTION_LEVELS, source_build=toolkit_build.build_read(cfg),
+            )
             placements = _placements_doc(pid, doc["ship"]["display_name"])
             placements["torpedoes"] = torpedo_launchers(e)[1]
             _write_json_atomic(models / f"{pid}_accessories.json", placements, indent=2)

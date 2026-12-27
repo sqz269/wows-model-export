@@ -230,7 +230,7 @@ def build_map_model_library(
     if index_path.is_file():
         old = json.loads(index_path.read_text(encoding="utf-8"))
     assets: dict[str, Any] = dict(old.get("assets") or {})
-    build = cfg.build if cfg.build is not None else _build.install_current_build(cfg)
+    build = _build.build_read(cfg)
     wanted = resolve_models(models, cfg)
     if not wanted:
         raise MapModelLibraryError("no model named")

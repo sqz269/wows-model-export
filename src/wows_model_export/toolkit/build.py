@@ -127,6 +127,13 @@ def current_build(config: PipelineConfig | None = None) -> int | None:
     return install_current_build(cfg)
 
 
+def build_read(config: PipelineConfig | None = None) -> int | None:
+    """:func:`current_build` for a provenance stamp: ``None``, not an error,
+    without an install."""
+    cfg = config or PipelineConfig.load()
+    return cfg.build if cfg.build is not None else install_current_build(cfg)
+
+
 # ---------------------------------------------------------------------------
 # Where a build is read from
 # ---------------------------------------------------------------------------
