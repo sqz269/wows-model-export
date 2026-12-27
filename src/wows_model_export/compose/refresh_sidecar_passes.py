@@ -271,8 +271,14 @@ def refresh_sidecar(
     if stray:
         raise ValueError(f"{label}: passes {list(passes)} changed sections they do not own: {stray}")
     stamps = doc.get(sidecar.SECTIONS_KEY) or {}
-    first = {s for s in whole if "written_at" not in (stamps.get(s) or {})}
     build = _build.build_read(config)
+    # A section worked out again gets this write's stamp when it has none, or one of another
+    # game build: equal content then says "still so in this build". On the same build the file
+    # stays as it is.
+    first = {
+        s for s in whole
+        if "written_at" not in (stamps.get(s) or {}) or build not in (None, stamps[s].get("source_build"))
+    }
     if not changed and sidecar.stamp_sections(new, doc, derived=first, source_build=build) == stamps:
         status = "skipped" if passes and len(notes) == len(passes) else "unchanged"
         return RefreshResult(label, path, ship_id, status, detail=detail)

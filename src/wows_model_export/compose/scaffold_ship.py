@@ -2054,6 +2054,7 @@ def _absorb_gameparams_passes(
             for line in armor_diffs[:5]:
                 _warn(warnings, f"armor cross-validate: {line}")
     except Exception as e:
+        derived.discard("armor")  # the export's part alone is not the whole section
         _warn(warnings, f"gameparams armor failed ({e})")
 
     # Pass 5: per-cube hitbox classification
@@ -3844,9 +3845,15 @@ def scaffold_ship(
                 existing.pop("hitbox", None)
             if not skip_ammo:
                 existing.pop("ballistics", None)
-            if "armor" in derived_sections:
+            if armor_data is not None and not skip_armor:
                 # A material the new export no longer has must not stay behind.
-                existing.pop("armor", None)
+                # The mount armour and the barbettes are the autofill's, not
+                # the export's: a run that skips it keeps them.
+                old_armor = existing.pop("armor", None)
+                if skip_gameparams_autofill and isinstance(old_armor, dict):
+                    existing["armor"] = {
+                        k: old_armor[k] for k in ("mount_armor", "barbettes") if k in old_armor
+                    }
             if not skip_gameparams_autofill:
                 existing.pop("variants", None)
                 existing.pop("hulls", None)
