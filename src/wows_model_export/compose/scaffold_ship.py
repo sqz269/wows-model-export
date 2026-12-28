@@ -2469,6 +2469,35 @@ def mounts_pass(
     return sidecar.absorb_gameparams_mounts(doc, autofill_by_hp)
 
 
+def _keep_autofilled_ammo(doc: dict[str, Any], existing: dict[str, Any]) -> dict[str, Any]:
+    """``doc`` without the ``ammo_ids`` of the placements ``existing`` already
+    names ammo for, so that merging it over ``existing`` keeps theirs.
+
+    For a scaffold that skips the autofill (every ingest ends with one, to fold
+    the decoratives in). The export names a placement's ammo from the hull
+    module's first listed component, :func:`mounts_pass` from the component the
+    placement's reload and arcs come from. Merged last, the export's put the
+    stock torpedo back into upgraded tubes (Cachalot, U-69) at the end of each
+    ingest. It is the one field both write with different values.
+    """
+    named = {
+        (section, item.get("instance_id"))
+        for section in sidecar.PLACEMENT_SECTIONS
+        for item in existing.get(section) or []
+        if isinstance(item, dict) and item.get("ammo_ids")
+    }
+    out = dict(doc)
+    for section in sidecar.PLACEMENT_SECTIONS:
+        if isinstance(doc.get(section), list):
+            out[section] = [
+                {k: v for k, v in item.items() if k != "ammo_ids"}
+                if isinstance(item, dict) and (section, item.get("instance_id")) in named
+                else item
+                for item in doc[section]
+            ]
+    return out
+
+
 def mounts_refresh_pass(doc: dict[str, Any], ship_dict: dict[str, Any]) -> dict[str, Any]:
     """:func:`mounts_pass` over a sidecar already in the workspace (the
     refresh pass ``mounts``). A mesh-swap variant folder (its ship block lists
@@ -3898,6 +3927,8 @@ def scaffold_ship(
                 if isinstance(ex_armor, dict):
                     ex_armor.pop("mount_armor", None)
                     ex_armor.pop("barbettes", None)
+            else:
+                doc = _keep_autofilled_ammo(doc, existing)
 
             old_ship_id = (existing.get("ship") or {}).get("wg_ship_id")
             new_ship_id = (doc.get("ship") or {}).get("wg_ship_id")
