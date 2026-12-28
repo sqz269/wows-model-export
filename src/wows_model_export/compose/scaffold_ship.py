@@ -3927,8 +3927,6 @@ def scaffold_ship(
                 if isinstance(ex_armor, dict):
                     ex_armor.pop("mount_armor", None)
                     ex_armor.pop("barbettes", None)
-            else:
-                doc = _keep_autofilled_ammo(doc, existing)
 
             old_ship_id = (existing.get("ship") or {}).get("wg_ship_id")
             new_ship_id = (doc.get("ship") or {}).get("wg_ship_id")
@@ -3946,6 +3944,11 @@ def scaffold_ship(
                 # run or not.
                 for sec in (*_AUTOFILL_REPLACED_SECTIONS, "exteriors"):
                     existing.pop(sec, None)
+
+            if skip_gameparams_autofill:
+                # After the drop above: another Vehicle's placements are gone
+                # by now, and the export's ammo is the only one there is.
+                doc = _keep_autofilled_ammo(doc, existing)
 
             if skip_geometry_hitbox:
                 # The geometry_hitbox step did not run, so doc still holds
